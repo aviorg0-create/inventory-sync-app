@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מלאי חכם | סנכרון מלאי ומכירות ל-Google Sheets</title>
+  <meta name="description" content="העלה קובץ או תמונה של ספירת מלאי ותמונת מכירות לעדכון אוטומטי בגיליון Google Sheets למסעדות ובתי קפה." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Rubik:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+            <rect x="9" y="3" width="6" height="4" rx="1"/>
+            <path d="m9 14 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>מלאי חכם — מסעדה ובית קפה</h1>
+          <p>העלאת ספירת מלאי ומכירות ועדכון אוטומטי ב-Google Sheets</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="connectionStatus" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="connectionStatusText">ממתין לחיבור</span>
+        </span>
+        <a id="openSheetLink" class="btn btn-secondary" href="https://docs.google.com/spreadsheets/d/1PTKcJAHeoRtK_3u4K38eKwVU2gh3dEhiijxA2jfKiy8/edit" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+            <polyline points="15 3 21 3 21 9"/>
+            <line x1="10" y1="14" x2="21" y2="3"/>
+          </svg>
+          פתח גיליון
+        </a>
+        <button id="openSettingsBtn" class="btn btn-secondary" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          הגדרות וחיבור
+        </button>
+      </div>
+    </header>
+
+    <!-- Status / Feedback Notice -->
+    <div id="noticeBanner" class="notice" role="status" aria-live="polite">
+      <span id="noticeText"></span>
+      <button id="noticeClose" class="btn-ghost" type="button" aria-label="סגור הודעה">✕</button>
+    </div>
+
+    <!-- Upload Cards -->
+    <section class="upload-grid" aria-label="העלאת קבצים ותמונות">
+      <!-- Inventory Count Card -->
+      <article class="upload-card">
+        <div class="upload-card-head">
+          <div class="upload-card-title">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="8" y1="13" x2="16" y2="13"/>
+                <line x1="8" y1="17" x2="13" y2="17"/>
+              </svg>
+            </div>
+            <div>
+              <h2>ספירת מלאי</h2>
+              <div class="hint">קובץ Excel / CSV או תמונה של דף ספירה</div>
+            </div>
+          </div>
+          <label class="btn btn-ghost" style="cursor:pointer;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+            מצלמה
+            <input id="inventoryCameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+
+        <div id="inventoryDropzone" class="dropzone">
+          <input id="inventoryFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
+          <div class="dropzone-content">
+            <strong>גרור קובץ או לחץ לבחירה</strong>
+            <span>נתמכים: CSV, XLSX, XLS, JPG, PNG, WEBP</span>
+          </div>
+        </div>
+
+        <div id="inventoryPreview" class="file-preview hidden"></div>
+      </article>
+
+      <!-- Sales Image / File Card -->
+      <article class="upload-card">
+        <div class="upload-card-head">
+          <div class="upload-card-title">
+            <div class="icon-box" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"/>
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <line x1="6" y1="20" x2="6" y2="14"/>
+              </svg>
+            </div>
+            <div>
+              <h2>תמונת מכירות / דוח קופה</h2>
+              <div class="hint">צילום דוח Z, מסך קופה או קובץ מכירות</div>
+            </div>
+          </div>
+          <label class="btn btn-ghost" style="cursor:pointer;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+              <circle cx="12" cy="13" r="4"/>
+            </svg>
+            מצלמה
+            <input id="salesCameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+
+        <div id="salesDropzone" class="dropzone">
+          <input id="salesFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
+          <div class="dropzone-content">
+            <strong>גרור תמונה או קובץ מכירות</strong>
+            <span>נתמכים: JPG, PNG, WEBP, CSV, XLSX, XLS</span>
+          </div>
+        </div>
+
+        <div id="salesPreview" class="file-preview hidden"></div>
+      </article>
+    </section>
+
+    <!-- Action Bar -->
+    <section class="control-bar" aria-label="הגדרות עיבוד">
+      <div class="control-fields">
+        <div class="field">
+          <label for="updateDate">תאריך עדכון</label>
+          <input id="updateDate" type="date" />
+        </div>
+        <div class="field">
+          <label for="salesAction">אופן עדכון מכירות</label>
+          <select id="salesAction">
+            <option value="replace">החלף מכירות קיימות</option>
+            <option value="add">הוסף למכירות קיימות</option>
+          </select>
+        </div>
+        <div class="field" style="flex:1; min-width:180px;">
+          <label for="updateNotes">הערה (אופציונלי)</label>
+          <input id="updateNotes" type="text" placeholder="למשל: ספירת סגירת משמרת ערב" />
+        </div>
+      </div>
+
+      <div class="control-actions">
+        <button id="loadDemoBtn" class="btn btn-secondary" type="button">טען דוגמה</button>
+        <button id="fetchSheetBtn" class="btn btn-secondary" type="button">טען מהגיליון</button>
+        <button id="analyzeBtn" class="btn btn-primary btn-lg" type="button">
+          <span id="analyzeBtnSpinner" class="spinner hidden"></span>
+          <span id="analyzeBtnLabel">נתח קבצים ותמונות</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Live KPI Strip -->
+    <section class="kpi-strip" aria-label="סיכום נתונים">
+      <div class="kpi-card">
+        <div class="label">סה"כ פריטים בטבלה</div>
+        <div id="kpiTotal" class="value">0</div>
+      </div>
+      <div class="kpi-card success">
+        <div class="label">תקינים (ללא פער)</div>
+        <div id="kpiOk" class="value">0</div>
+      </div>
+      <div class="kpi-card danger">
+        <div class="label">חוסרים</div>
+        <div id="kpiShort" class="value">0</div>
+      </div>
+      <div class="kpi-card warning">
+        <div class="label">עודפים</div>
+        <div id="kpiOver" class="value">0</div>
+      </div>
+    </section>
+
+    <!-- Editable Review Table -->
+    <section class="table-panel" aria-label="טבלת בדיקה ועריכה לפני עדכון">
+      <div class="table-toolbar">
+        <div class="table-toolbar-right">
+          <h2>בדיקה ועריכה לפני סנכרון</h2>
+          <input id="searchInput" class="search-input" type="search" placeholder="חיפוש לפי שם פריט או מק&quot;ט..." />
+        </div>
+        <div class="topbar-actions">
+          <button id="addRowBtn" class="btn btn-secondary" type="button">+ הוסף שורה</button>
+          <button id="clearTableBtn" class="btn btn-ghost" type="button">נקה טבלה</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="itemsTable">
+          <thead>
+            <tr>
+              <th>מק"ט</th>
+              <th>שם פריט</th>
+              <th class="center">מלאי פתיחה</th>
+              <th class="center">מכירות</th>
+              <th class="center">מלאי צפוי</th>
+              <th class="center">ספירה נוכחית</th>
+              <th class="center">פער / חוסר</th>
+              <th class="center">סטטוס</th>
+              <th class="center">פעולה</th>
+            </tr>
+          </thead>
+          <tbody id="itemsTableBody"></tbody>
+        </table>
+      </div>
+
+      <div id="emptyState" class="empty-state">
+        <strong>עדיין אין פריטים בטבלה</strong>
+        <span>העלה קובץ או תמונה ולחץ "נתח קבצים ותמונות", או לחץ "טען דוגמה" כדי לנסות מיד.</span>
+      </div>
+
+      <div class="table-footer">
+        <div style="font-size:0.84rem; color:var(--text-muted);" id="footerSummary">
+          ניתן לערוך כל תא בטבלה לפני השליחה לגיליון.
+        </div>
+        <div class="topbar-actions">
+          <button id="exportCsvBtn" class="btn btn-secondary" type="button">הורד CSV</button>
+          <button id="syncSheetBtn" class="btn btn-primary btn-lg" type="button">
+            <span id="syncBtnSpinner" class="spinner hidden"></span>
+            <span id="syncBtnLabel">עדכן ב-Google Sheets</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Settings & Setup Modal -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">הגדרות וחיבור ל-Google Sheets</h3>
+        <button id="closeSettingsBtn" class="btn-ghost" type="button" aria-label="סגור חלון">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="field">
+          <label for="scriptUrlInput">כתובת Google Apps Script Web App URL</label>
+          <input id="scriptUrlInput" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+
+        <div class="field">
+          <label for="geminiKeyInput">מפתח Gemini API (נשמר מקומית בדפדפן בלבד — לפענוח תמונות)</label>
+          <input id="geminiKeyInput" type="password" dir="ltr" placeholder="AIza..." />
+        </div>
+
+        <div class="field">
+          <label for="geminiModelSelect">מודל AI לפענוח תמונות</label>
+          <select id="geminiModelSelect" dir="ltr">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (מהיר ומדויק — מומלץ)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (כתב יד מורכב)</option>
+          </select>
+        </div>
+
+        <div class="setup-steps">
+          <h4>הוראות חיבור חד-פעמי (דקה אחת):</h4>
+          <ol>
+            <li>לחץ על <strong>פתח גיליון</strong> למעלה (הגיליון כבר מוכן עם 3 לשוניות ונוסחאות).</li>
+            <li>בגיליון לחץ: <strong>Extensions (תוספים) → Apps Script</strong>.</li>
+            <li>לחץ למטה על <strong>העתק קוד</strong>, מחק את מה שמופיע שם והדבק.</li>
+            <li>לחץ <strong>Deploy (פריסה) → New deployment → Web app</strong>.</li>
+            <li>הגדר: <strong>Execute as: Me</strong> ו-<strong>Who has access: Anyone</strong>, ואשר.</li>
+            <li>העתק את כתובת ה-URL שתקבל והדבק אותה בשדה הראשון למעלה.</li>
+          </ol>
+        </div>
+
+        <div>
+          <div class="code-box-head">
+            <strong style="font-size:0.86rem;">קוד Google Apps Script (`Code.gs`)</strong>
+            <button id="copyScriptBtn" class="btn btn-secondary" type="button" style="padding:5px 10px; font-size:0.8rem;">העתק קוד</button>
+          </div>
+          <pre id="scriptCodePreview" class="code-box"></pre>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="testConnectionBtn" class="btn btn-secondary" type="button">בדוק חיבור</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">שמור הגדרות</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
