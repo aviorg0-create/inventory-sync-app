@@ -967,33 +967,52 @@ Return ONLY a JSON object with key "items", array of objects with:
 - "sales": number (quantity sold; do NOT put monetary totals/prices here)
 Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{
-        parts: [
-          { text: prompt },
-          { inlineData: { mimeType: file.type || 'image/jpeg', data: base64Data } }
-        ]
-      }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json'
-      }
-    })
+  const fallbackModels = [model, 'gemini-3.8-flash', 'gemini-3.8-pro'].filter((m, i, arr) => arr.indexOf(m) === i);
+  const bodyStr = JSON.stringify({
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inlineData: { mimeType: file.type || 'image/jpeg', data: base64Data } }
+      ]
+    }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json'
+    }
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`שגיאת Gemini API (${res.status}): ${errText.slice(0, 180)}`);
+  let lastErr = null;
+  for (let i = 0; i < fallbackModels.length; i++) {
+    const candidateModel = fallbackModels[i];
+    const maxAttempts = i === 0 ? 2 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bodyStr
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(text);
+        return Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+      }
+
+      const errText = await res.text();
+      lastErr = new Error(`שגיאת Gemini API (${res.status} - ${candidateModel}): ${errText.slice(0, 180)}`);
+
+      // ניסיון חוזר אוטומטי רק בעומס זמני (503 / 429)
+      if (res.status === 503 || res.status === 429) {
+        await new Promise(r => setTimeout(r, 1500));
+        continue;
+      }
+      throw lastErr;
+    }
   }
 
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  const parsed = JSON.parse(text);
-  return Array.isArray(parsed.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+  throw lastErr || new Error('שירות ה-AI עמוס כרגע. נסה שוב בעוד כמה שניות.');
 }
 
 async function syncToSheet() {
