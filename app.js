@@ -1,4 +1,4 @@
-/* מלאי חכם — לוגיקת אפליקציה לסנכרון מלאי ומכירות מול Google Sheets */
+/* מלאי חכם — עגלת קפה אסיף (סנכרון מול Google Sheets במבנה השבועי) */
 
 const STORAGE_KEYS = {
   scriptUrl: 'inv_sync_script_url',
@@ -8,35 +8,94 @@ const STORAGE_KEYS = {
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1PTKcJAHeoRtK_3u4K38eKwVU2gh3dEhiijxA2jfKiy8/edit';
 
-const APPS_SCRIPT_CODE = `const SHEET_MAIN = 'מלאי ומכירות';
+const APPS_SCRIPT_CODE = `/**
+ * Google Apps Script - סנכרון מלאי ומכירות לגיליון עגלת קפה אסיף
+ * ----------------------------------------------------------------
+ * מבנה הגיליון (מלאי ומכירות):
+ * - שורה 1: כותרת שבוע ממוזגת (7 עמודות לכל שבוע)
+ * - שורה 2: סיכום מספר פריטים פעילים
+ * - שורה 4: כותרות עמודות:
+ *   עמודה A: מחלקה | עמודה B: פריט | עמודה C: ספק
+ *   ומעמודה D ואילך בלוקים שבועיים של 7 עמודות:
+ *   1. מלאי פתיחה <תאריך>  (נוסחה מהשבוע הקודם: סגירה + הזמנה)
+ *   2. לא במלאי סגירה      (נוסחה: פתיחה - סגירה)
+ *   3. מלאי סגירה          (ספירה)
+ *   4. נמכר MY SHOP        (מכירות קופה)
+ *   5. פחת                 (נוסחה: לא במלאי סגירה - נמכר MY SHOP)
+ *   6. הזמנה               (הזמנה לתקופה הבאה)
+ *   7. הערות
+ *
+ * הוראות התקנה:
+ * 1. פתח את הגיליון -> Extensions (תוספים) -> Apps Script
+ * 2. מחק את הקוד הקיים והדבק את כל הקוד הזה
+ * 3. לחץ Deploy (פריסה) -> New deployment -> Web app
+ * 4. Execute as: Me | Who has access: Anyone
+ * 5. העתק את כתובת ה-Web App URL והדבק בהגדרות האפליקציה
+ */
+
+const SHEET_MAIN = 'מלאי ומכירות';
 const SHEET_LOG = 'היסטוריית עדכונים';
+const HEADER_ROW = 4;
+const DATA_START_ROW = 6;
+const WEEK_WIDTH = 7;
 
 function doGet(e) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_MAIN);
-    if (!sheet) return jsonResponse({ ok: false, error: 'לא נמצאה לשונית בשם ' + SHEET_MAIN });
-    const lastRow = sheet.getLastRow();
-    const items = [];
-    if (lastRow >= 2) {
-      const values = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
-      values.forEach(function (row, idx) {
-        if (!row[0] && !row[1]) return;
-        items.push({
-          row: idx + 2,
-          sku: String(row[0] || '').trim(),
-          name: String(row[1] || '').trim(),
-          opening: toNumberOrNull(row[2]),
-          sales: toNumberOrNull(row[3]),
-          expected: toNumberOrNull(row[4]),
-          counted: toNumberOrNull(row[5]),
-          gap: toNumberOrNull(row[6]),
-          status: String(row[7] || ''),
-          updatedAt: formatDateCell(row[8])
-        });
-      });
+    if (!sheet) {
+      return jsonResponse({ ok: false, error: 'לא נמצאה לשונית בשם ' + SHEET_MAIN });
     }
-    return jsonResponse({ ok: true, spreadsheetName: ss.getName(), items: items });
+
+    const lastCol = Math.max(sheet.getLastColumn(), 10);
+    const lastRow = sheet.getLastRow();
+    const headers = sheet.getRange(HEADER_ROW, 1, 1, lastCol).getValues()[0];
+    const weeks = findWeekBlocks(headers);
+
+    if (weeks.length === 0) {
+      return jsonResponse({ ok: false, error: 'לא נמצאו בלוקים שבועיים בשורה 4 (מלאי פתיחה)' });
+    }
+
+    // בחירת השבוע המבוקש או השבוע האחרון בגיליון
+    const requestedWeekCol = e && e.parameter && e.parameter.weekCol ? Number(e.parameter.weekCol) : null;
+    const activeWeek = (requestedWeekCol && weeks.find(function (w) { return w.startCol === requestedWeekCol; })) || weeks[weeks.length - 1];
+
+    const items = [];
+    if (lastRow >= DATA_START_ROW) {
+      const fixedVals = sheet.getRange(DATA_START_ROW, 1, lastRow - DATA_START_ROW + 1, 3).getValues();
+      const weekVals = sheet.getRange(DATA_START_ROW, activeWeek.startCol, lastRow - DATA_START_ROW + 1, WEEK_WIDTH).getValues();
+
+      for (let i = 0; i < fixedVals.length; i++) {
+        const dept = String(fixedVals[i][0] || '').trim();
+        const name = String(fixedVals[i][1] || '').trim();
+        const supplier = String(fixedVals[i][2] || '').trim();
+        if (!name) continue;
+
+        const wRow = weekVals[i];
+        items.push({
+          row: DATA_START_ROW + i,
+          department: dept,
+          name: name,
+          supplier: supplier,
+          opening: toNumberOrNull(wRow[0]),
+          used: toNumberOrNull(wRow[1]),
+          counted: toNumberOrNull(wRow[2]),
+          sales: toNumberOrNull(wRow[3]),
+          waste: toNumberOrNull(wRow[4]),
+          order: toNumberOrNull(wRow[5]),
+          notes: String(wRow[6] || '').trim()
+        });
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      spreadsheetName: ss.getName(),
+      updatedAt: new Date().toISOString(),
+      activeWeek: activeWeek,
+      weeks: weeks,
+      items: items
+    });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
   }
@@ -46,81 +105,163 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
-    const payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');
+
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const payload = JSON.parse(raw);
+
     const items = Array.isArray(payload.items) ? payload.items : [];
-    const mode = payload.mode || 'both';
+    const mode = payload.mode || 'both'; // 'inventory' | 'sales' | 'both'
     const source = payload.source || 'אפליקציית ווב';
     const updateDate = payload.date || formatDate(new Date());
     const notes = payload.notes || '';
-    const salesAction = payload.salesAction || 'replace';
-    if (items.length === 0) return jsonResponse({ ok: false, error: 'לא התקבלו פריטים לעדכון' });
+    const salesAction = payload.salesAction || 'replace'; // 'replace' | 'add'
+    const createNewWeek = Boolean(payload.createNewWeek);
+
+    if (items.length === 0) {
+      return jsonResponse({ ok: false, error: 'לא התקבלו פריטים לעדכון' });
+    }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_MAIN);
     const logSheet = ss.getSheetByName(SHEET_LOG);
-    if (!sheet) return jsonResponse({ ok: false, error: 'לא נמצאה לשונית בשם ' + SHEET_MAIN });
+
+    if (!sheet) {
+      return jsonResponse({ ok: false, error: 'לא נמצאה לשונית בשם ' + SHEET_MAIN });
+    }
+
+    const lastCol = Math.max(sheet.getLastColumn(), 10);
+    const headers = sheet.getRange(HEADER_ROW, 1, 1, lastCol).getValues()[0];
+    let weeks = findWeekBlocks(headers);
+
+    let targetWeek;
+    let prevWeek = null;
+    if (createNewWeek || weeks.length === 0) {
+      prevWeek = weeks.length > 0 ? weeks[weeks.length - 1] : null;
+      targetWeek = appendNewWeekBlock(sheet, prevWeek, updateDate);
+    } else if (payload.weekCol) {
+      const idx = weeks.findIndex(function (w) { return w.startCol === Number(payload.weekCol); });
+      if (idx >= 0) {
+        targetWeek = weeks[idx];
+        prevWeek = idx > 0 ? weeks[idx - 1] : null;
+      } else {
+        targetWeek = weeks[weeks.length - 1];
+        prevWeek = weeks.length > 1 ? weeks[weeks.length - 2] : null;
+      }
+    } else {
+      targetWeek = weeks[weeks.length - 1];
+      prevWeek = weeks.length > 1 ? weeks[weeks.length - 2] : null;
+    }
+
+    const cOpen = targetWeek.startCol;
+    const cClose = targetWeek.startCol + 2;
+    const cSales = targetWeek.startCol + 3;
+    const cOrder = targetWeek.startCol + 5;
+    const cNotes = targetWeek.startCol + 6;
 
     const lastRow = sheet.getLastRow();
-    const existingData = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, 9).getValues() : [];
-    const skuMap = {}, nameMap = {};
+    const existingData = lastRow >= DATA_START_ROW
+      ? sheet.getRange(DATA_START_ROW, 1, lastRow - DATA_START_ROW + 1, 3).getValues()
+      : [];
+
+    const nameMap = {};
     existingData.forEach(function (row, i) {
-      const rNum = i + 2;
-      const sku = normalizeKey(row[0]);
       const name = normalizeKey(row[1]);
-      if (sku) skuMap[sku] = rNum;
-      if (name) nameMap[name] = rNum;
+      if (name) nameMap[name] = DATA_START_ROW + i;
     });
 
-    let updatedCount = 0, addedCount = 0, nextRow = Math.max(lastRow + 1, 2);
+    let updatedCount = 0;
+    let addedCount = 0;
+    let nextRow = Math.max(lastRow + 1, DATA_START_ROW);
     const timestamp = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm');
     const logRows = [];
 
     items.forEach(function (item) {
-      const sku = String(item.sku || '').trim();
       const name = String(item.name || '').trim();
-      if (!sku && !name) return;
-      let targetRow = (sku && skuMap[normalizeKey(sku)]) || (name && nameMap[normalizeKey(name)]) || null;
-      const hasOpening = item.opening !== undefined && item.opening !== null && item.opening !== '';
-      const hasSales = item.sales !== undefined && item.sales !== null && item.sales !== '';
-      const hasCounted = item.counted !== undefined && item.counted !== null && item.counted !== '';
+      if (!name) return;
+
+      const dept = String(item.department || '').trim();
+      const supplier = String(item.supplier || '').trim();
+      const normName = normalizeKey(name);
+      let targetRow = nameMap[normName] || null;
+
+      const hasOpening = isProvided(item.opening);
+      const hasCounted = isProvided(item.counted);
+      const hasSales = isProvided(item.sales);
+      const hasOrder = isProvided(item.order);
+      const hasNotes = item.notes !== undefined && item.notes !== null && String(item.notes).trim() !== '';
+
       const openingVal = hasOpening ? Number(item.opening) : null;
-      const salesVal = hasSales ? Number(item.sales) : null;
       const countedVal = hasCounted ? Number(item.counted) : null;
+      const salesVal = hasSales ? Number(item.sales) : null;
+      const orderVal = hasOrder ? Number(item.order) : null;
 
       if (targetRow) {
-        if (hasOpening && !isNaN(openingVal)) sheet.getRange(targetRow, 3).setValue(openingVal);
-        if ((mode === 'sales' || mode === 'both') && hasSales && !isNaN(salesVal)) {
-          const cell = sheet.getRange(targetRow, 4);
-          cell.setValue(salesAction === 'add' ? (Number(cell.getValue()) || 0) + salesVal : salesVal);
+        if (dept && !sheet.getRange(targetRow, 1).getValue()) {
+          sheet.getRange(targetRow, 1).setValue(dept);
+        }
+        if (supplier && !sheet.getRange(targetRow, 3).getValue()) {
+          sheet.getRange(targetRow, 3).setValue(supplier);
+        }
+        if (hasOpening && !isNaN(openingVal)) {
+          // כותב מלאי פתיחה ידני רק אם אין נוסחה בתא
+          const openCell = sheet.getRange(targetRow, cOpen);
+          if (!openCell.getFormula()) {
+            openCell.setValue(openingVal);
+          }
         }
         if ((mode === 'inventory' || mode === 'both') && hasCounted && !isNaN(countedVal)) {
-          sheet.getRange(targetRow, 6).setValue(countedVal);
+          sheet.getRange(targetRow, cClose).setValue(countedVal);
         }
-        sheet.getRange(targetRow, 9).setValue(updateDate);
-        ensureRowFormulas(sheet, targetRow);
+        if ((mode === 'sales' || mode === 'both') && hasSales && !isNaN(salesVal)) {
+          const salesCell = sheet.getRange(targetRow, cSales);
+          if (salesAction === 'add') {
+            salesCell.setValue((Number(salesCell.getValue()) || 0) + salesVal);
+          } else {
+            salesCell.setValue(salesVal);
+          }
+        }
+        if (hasOrder && !isNaN(orderVal)) {
+          sheet.getRange(targetRow, cOrder).setValue(orderVal);
+        }
+        if (hasNotes) {
+          sheet.getRange(targetRow, cNotes).setValue(String(item.notes).trim());
+        }
+        ensureWeekRowFormulas(sheet, targetRow, targetWeek.startCol, prevWeek ? prevWeek.startCol : null);
         updatedCount++;
       } else {
         targetRow = nextRow++;
-        const finalSku = sku || ('NEW-' + (targetRow - 1));
-        const finalName = name || finalSku;
-        sheet.getRange(targetRow, 1).setValue(finalSku);
-        sheet.getRange(targetRow, 2).setValue(finalName);
-        sheet.getRange(targetRow, 3).setValue(hasOpening && !isNaN(openingVal) ? openingVal : 0);
-        sheet.getRange(targetRow, 4).setValue(hasSales && !isNaN(salesVal) ? salesVal : 0);
-        if (hasCounted && !isNaN(countedVal)) sheet.getRange(targetRow, 6).setValue(countedVal);
-        sheet.getRange(targetRow, 9).setValue(updateDate);
-        ensureRowFormulas(sheet, targetRow);
-        skuMap[normalizeKey(finalSku)] = targetRow;
-        nameMap[normalizeKey(finalName)] = targetRow;
+        sheet.getRange(targetRow, 1).setValue(dept);
+        sheet.getRange(targetRow, 2).setValue(name);
+        sheet.getRange(targetRow, 3).setValue(supplier);
+        if (hasOpening && !isNaN(openingVal)) {
+          sheet.getRange(targetRow, cOpen).setValue(openingVal);
+        }
+        if ((mode === 'inventory' || mode === 'both') && hasCounted && !isNaN(countedVal)) {
+          sheet.getRange(targetRow, cClose).setValue(countedVal);
+        }
+        if ((mode === 'sales' || mode === 'both') && hasSales && !isNaN(salesVal)) {
+          sheet.getRange(targetRow, cSales).setValue(salesVal);
+        }
+        if (hasOrder && !isNaN(orderVal)) {
+          sheet.getRange(targetRow, cOrder).setValue(orderVal);
+        }
+        if (hasNotes) {
+          sheet.getRange(targetRow, cNotes).setValue(String(item.notes).trim());
+        }
+        ensureWeekRowFormulas(sheet, targetRow, targetWeek.startCol, prevWeek ? prevWeek.startCol : null);
+        nameMap[normName] = targetRow;
         addedCount++;
       }
 
       if (logSheet) {
         if ((mode === 'inventory' || mode === 'both') && hasCounted && !isNaN(countedVal)) {
-          logRows.push([timestamp, 'ספירת מלאי', sku || '-', name || '-', countedVal, source, notes]);
+          logRows.push([timestamp, 'מלאי סגירה', dept || '-', name, countedVal, source, notes || targetWeek.label]);
         }
         if ((mode === 'sales' || mode === 'both') && hasSales && !isNaN(salesVal)) {
-          logRows.push([timestamp, 'מכירות', sku || '-', name || '-', salesVal, source, notes]);
+          logRows.push([timestamp, 'נמכר MY SHOP', dept || '-', name, salesVal, source, notes || targetWeek.label]);
+        }
+        if (hasOrder && !isNaN(orderVal)) {
+          logRows.push([timestamp, 'הזמנה', dept || '-', name, orderVal, source, notes || targetWeek.label]);
         }
       }
     });
@@ -128,7 +269,16 @@ function doPost(e) {
     if (logSheet && logRows.length > 0) {
       logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 7).setValues(logRows);
     }
-    return jsonResponse({ ok: true, updated: updatedCount, added: addedCount, logged: logRows.length, date: updateDate });
+
+    return jsonResponse({
+      ok: true,
+      updated: updatedCount,
+      added: addedCount,
+      logged: logRows.length,
+      weekLabel: targetWeek.label,
+      weekCol: targetWeek.startCol,
+      date: updateDate
+    });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
   } finally {
@@ -136,24 +286,135 @@ function doPost(e) {
   }
 }
 
-function ensureRowFormulas(sheet, row) {
-  sheet.getRange(row, 5).setFormula('=IF(A' + row + '="","",C' + row + '-D' + row + ')');
-  sheet.getRange(row, 7).setFormula('=IF(OR(A' + row + '="",F' + row + '=""),"",F' + row + '-E' + row + ')');
-  sheet.getRange(row, 8).setFormula('=IF(A' + row + '="","",IF(F' + row + '="","ממתין לספירה",IF(G' + row + '=0,"תקין",IF(G' + row + '<0,"חוסר","עודף"))))');
+function findWeekBlocks(headers) {
+  const weeks = [];
+  for (let i = 0; i < headers.length; i++) {
+    const h = String(headers[i] || '').trim();
+    if (h.indexOf('מלאי פתיחה') !== -1) {
+      const label = h.replace('מלאי פתיחה', '').trim() || ('שבוע ' + (weeks.length + 1));
+      weeks.push({
+        startCol: i + 1, // 1-indexed
+        label: label,
+        header: h
+      });
+    }
+  }
+  return weeks;
 }
-function normalizeKey(v) { return String(v || '').trim().toLowerCase().replace(/\\s+/g, ' '); }
-function toNumberOrNull(v) { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return isNaN(n) ? null : n; }
-function formatDate(d) { return Utilities.formatDate(d, 'Asia/Jerusalem', 'yyyy-MM-dd'); }
-function formatDateCell(v) { return !v ? '' : (Object.prototype.toString.call(v) === '[object Date]' ? formatDate(v) : String(v)); }
-function jsonResponse(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }`;
+
+function appendNewWeekBlock(sheet, prevWeek, dateStr) {
+  const startCol = prevWeek ? prevWeek.startCol + WEEK_WIDTH : 4;
+  const maxCols = sheet.getMaxColumns();
+  if (startCol + WEEK_WIDTH - 1 > maxCols) {
+    sheet.insertColumnsAfter(maxCols, startCol + WEEK_WIDTH - 1 - maxCols);
+  }
+
+  const label = dateStr ? dateStr.slice(5).split('-').reverse().join('.') : 'חדש';
+  const bannerRange = sheet.getRange(1, startCol, 1, WEEK_WIDTH);
+  bannerRange.merge();
+  bannerRange.setValue('עגלת קפה אסיף | ' + label)
+    .setBackground('#0F766E')
+    .setFontColor('#FFFFFF')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+
+  const hdrs = [
+    'מלאי פתיחה ' + label,
+    'לא במלאי סגירה ' + label,
+    'מלאי סגירה ' + label,
+    'נמכר ' + label + ' MY SHOP',
+    'פחת',
+    'הזמנה ' + label,
+    'הערות'
+  ];
+  sheet.getRange(HEADER_ROW, startCol, 1, WEEK_WIDTH).setValues([hdrs])
+    .setBackground('#CCFBF1')
+    .setFontColor('#0F172A')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrap(true);
+
+  const lastRow = sheet.getLastRow();
+  for (let r = DATA_START_ROW; r <= lastRow; r++) {
+    const itemName = String(sheet.getRange(r, 2).getValue() || '').trim();
+    if (!itemName) continue;
+    if (prevWeek) {
+      const prevCloseL = colToLetter(prevWeek.startCol + 2);
+      const prevOrderL = colToLetter(prevWeek.startCol + 5);
+      sheet.getRange(r, startCol).setFormula('=IF(AND(' + prevCloseL + r + '="",' + prevOrderL + r + '=""),"",N(' + prevCloseL + r + ')+N(' + prevOrderL + r + '))');
+    }
+    ensureWeekRowFormulas(sheet, r, startCol);
+  }
+
+  return { startCol: startCol, label: label, header: hdrs[0] };
+}
+
+function ensureWeekRowFormulas(sheet, row, startCol, prevStartCol) {
+  if (prevStartCol) {
+    const openCell = sheet.getRange(row, startCol);
+    if (openCell.getValue() === '' && !openCell.getFormula()) {
+      const prevCloseL = colToLetter(prevStartCol + 2);
+      const prevOrderL = colToLetter(prevStartCol + 5);
+      openCell.setFormula('=IF(AND(' + prevCloseL + row + '="",' + prevOrderL + row + '=""),"",N(' + prevCloseL + row + ')+N(' + prevOrderL + row + '))');
+    }
+  }
+  const openL = colToLetter(startCol);
+  const usedL = colToLetter(startCol + 1);
+  const closeL = colToLetter(startCol + 2);
+  const salesL = colToLetter(startCol + 3);
+  sheet.getRange(row, startCol + 1).setFormula('=IF(' + closeL + row + '="","",N(' + openL + row + ')-N(' + closeL + row + '))');
+  sheet.getRange(row, startCol + 4).setFormula('=IF(OR(' + usedL + row + '="",' + salesL + row + '=""),"",N(' + usedL + row + ')-N(' + salesL + row + '))');
+}
+
+function colToLetter(col1) {
+  let n = col1;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function isProvided(val) {
+  return val !== undefined && val !== null && val !== '';
+}
+
+function normalizeKey(val) {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/["'״׳\`]/g, '')
+    .replace(/\\s+/g, ' ');
+}
+
+function toNumberOrNull(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  const n = Number(val);
+  return isNaN(n) ? null : n;
+}
+
+function formatDate(d) {
+  return Utilities.formatDate(d, 'Asia/Jerusalem', 'yyyy-MM-dd');
+}
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+`;
 
 const DEMO_ITEMS = [
-  { sku: 'CF-001', name: 'פולי קפה אספרסו (ק"ג)', opening: 25, sales: 9, counted: 15 },
-  { sku: 'ML-001', name: 'חלב טרי 3% (ליטר)', opening: 40, sales: 24, counted: 16 },
-  { sku: 'ML-002', name: 'חלב שיבולת שועל (ליטר)', opening: 24, sales: 11, counted: 12 },
-  { sku: 'BK-001', name: 'קרואסון חמאה (יח\')', opening: 60, sales: 45, counted: 15 },
-  { sku: 'BK-002', name: 'בייגל שומשום (יח\')', opening: 45, sales: 30, counted: 16 },
-  { sku: 'DR-001', name: 'קולה זירו פחית (יח\')', opening: 72, sales: 28, counted: 42 }
+  { department: 'גבינות', name: 'גבינה בולגרית', supplier: 'יעקבס', opening: 4, counted: 2, sales: 2, order: 0, notes: '' },
+  { department: 'לחמים', name: "פוקצ'ה שטוחה", supplier: 'מאפה הבלקן', opening: 57, counted: 35, sales: 19, order: 0, notes: '' },
+  { department: 'לחמים', name: "פוקצ'ה כריך", supplier: 'מאפה הבלקן', opening: 158, counted: 20, sales: 130, order: 120, notes: '' },
+  { department: 'מאפים', name: 'בריוש', supplier: 'ביסקוטי', opening: 29, counted: 0, sales: 31, order: 32, notes: '' },
+  { department: 'קפה', name: 'פנגיאה', supplier: 'פרסקו', opening: 19, counted: 15, sales: 4, order: 0, notes: '' },
+  { department: 'משקאות קלים', name: 'קוקה קולה', supplier: 'סקול מרקט', opening: 41, counted: 29, sales: 8, order: 24, notes: '' }
 ];
 
 const state = {
@@ -161,6 +422,7 @@ const state = {
   salesFile: null,
   items: [],
   knownSheetItems: [],
+  activeWeekLabel: '',
   filter: ''
 };
 
@@ -181,7 +443,7 @@ function bindElements() {
     'noticeBanner', 'noticeText', 'noticeClose',
     'inventoryDropzone', 'inventoryFileInput', 'inventoryCameraInput', 'inventoryPreview',
     'salesDropzone', 'salesFileInput', 'salesCameraInput', 'salesPreview',
-    'updateDate', 'salesAction', 'updateNotes',
+    'weekSelect', 'updateDate', 'salesAction', 'updateNotes',
     'loadDemoBtn', 'fetchSheetBtn', 'analyzeBtn', 'analyzeBtnSpinner', 'analyzeBtnLabel',
     'kpiTotal', 'kpiOk', 'kpiShort', 'kpiOver',
     'searchInput', 'addRowBtn', 'clearTableBtn',
@@ -208,24 +470,21 @@ function initDefaults() {
 }
 
 function bindEvents() {
-  // Dropzones & file inputs
   setupUploadZone(els.inventoryDropzone, els.inventoryFileInput, els.inventoryCameraInput, 'inventory');
   setupUploadZone(els.salesDropzone, els.salesFileInput, els.salesCameraInput, 'sales');
 
-  // Notice close
   els.noticeClose.addEventListener('click', hideNotice);
 
-  // Actions
   els.loadDemoBtn.addEventListener('click', () => {
     state.items = DEMO_ITEMS.map(item => ({ ...item }));
     renderTable();
-    showNotice('נטענו 6 פריטי דוגמה. אפשר לערוך כל תא ולבדוק את החישוב או לשלוח לגיליון.', 'info');
+    showNotice('נטענו 6 פריטי דוגמה מהקובץ שלך (עגלת קפה אסיף). אפשר לערוך כל תא ולשלוח לגיליון.', 'info');
   });
 
   els.fetchSheetBtn.addEventListener('click', fetchFromSheet);
   els.analyzeBtn.addEventListener('click', analyzeUploads);
   els.addRowBtn.addEventListener('click', () => {
-    state.items.push({ sku: '', name: '', opening: '', sales: '', counted: '' });
+    state.items.push({ department: '', name: '', supplier: '', opening: '', counted: '', sales: '', order: '', notes: '' });
     renderTable();
     const lastInput = els.itemsTableBody.querySelector('tr:last-child input[data-field="name"]');
     if (lastInput) lastInput.focus();
@@ -277,8 +536,12 @@ function bindEvents() {
       const data = await res.json();
       if (data && data.ok) {
         state.knownSheetItems = data.items || [];
+        state.activeWeekLabel = data.activeWeek ? data.activeWeek.label : '';
+        if (Array.isArray(data.weeks)) {
+          populateWeekSelect(data.weeks, data.activeWeek ? data.activeWeek.startCol : '');
+        }
         updateConnectionBadge(true);
-        showNotice(`החיבור תקין! הגיליון "${data.spreadsheetName}" זמין (${state.knownSheetItems.length} פריטים).`, 'success');
+        showNotice(`החיבור תקין! הגיליון "${data.spreadsheetName}" זמין (${state.knownSheetItems.length} פריטים, שבוע פעיל: ${state.activeWeekLabel}).`, 'success');
       } else {
         throw new Error((data && data.error) || 'תגובה לא צפויה מהשרת');
       }
@@ -354,7 +617,7 @@ function renderFilePreview(kind, file) {
 
   container.classList.remove('hidden');
   container.innerHTML = `
-    ${isImg ? `<img alt="תצוגה מקדימה" />` : `<div class="file-preview-icon">${escapeHtml(ext)}</div>`}
+    ${isImg ? '<img alt="תצוגה מקדימה" />' : `<div class="file-preview-icon">${escapeHtml(ext)}</div>`}
     <div class="file-meta">
       <div class="name">${escapeHtml(file.name)}</div>
       <div class="size">${isImg ? 'תמונה לפענוח AI' : 'קובץ טבלה'} • ${sizeKb}</div>
@@ -394,6 +657,36 @@ function updateConnectionBadge(forceConnected) {
   }
 }
 
+function populateWeekSelect(weeks, activeWeekCol) {
+  if (!els.weekSelect) return;
+  const currentVal = els.weekSelect.value;
+  els.weekSelect.innerHTML = '';
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = 'השבוע האחרון (אוטומטי)';
+  els.weekSelect.appendChild(autoOpt);
+
+  if (Array.isArray(weeks) && weeks.length > 0) {
+    [...weeks].reverse().forEach(w => {
+      const opt = document.createElement('option');
+      opt.value = String(w.startCol);
+      opt.textContent = `שבוע ${w.label}`;
+      els.weekSelect.appendChild(opt);
+    });
+  }
+
+  const newOpt = document.createElement('option');
+  newOpt.value = '__new__';
+  newOpt.textContent = '+ צור שבוע חדש בגיליון';
+  els.weekSelect.appendChild(newOpt);
+
+  if (activeWeekCol && Array.isArray(weeks) && weeks.some(w => String(w.startCol) === String(activeWeekCol))) {
+    els.weekSelect.value = String(activeWeekCol);
+  } else if (currentVal) {
+    els.weekSelect.value = currentVal;
+  }
+}
+
 async function fetchFromSheet() {
   const url = getScriptUrl();
   if (!url) {
@@ -405,19 +698,28 @@ async function fetchFromSheet() {
   els.fetchSheetBtn.disabled = true;
   els.fetchSheetBtn.textContent = 'טוען...';
   try {
-    const res = await fetch(url, { method: 'GET' });
+    const selectedWeek = els.weekSelect && els.weekSelect.value && els.weekSelect.value !== '__new__' ? els.weekSelect.value : '';
+    const fetchUrl = selectedWeek ? `${url}${url.includes('?') ? '&' : '?'}weekCol=${encodeURIComponent(selectedWeek)}` : url;
+    const res = await fetch(fetchUrl, { method: 'GET' });
     const data = await res.json();
     if (!data || !data.ok) throw new Error((data && data.error) || 'שגיאה בקריאת הגיליון');
     state.knownSheetItems = data.items || [];
+    state.activeWeekLabel = data.activeWeek ? data.activeWeek.label : '';
+    if (Array.isArray(data.weeks)) {
+      populateWeekSelect(data.weeks, data.activeWeek ? data.activeWeek.startCol : '');
+    }
     state.items = state.knownSheetItems.map(item => ({
-      sku: item.sku || '',
+      department: item.department || '',
       name: item.name || '',
+      supplier: item.supplier || '',
       opening: item.opening ?? '',
+      counted: item.counted ?? '',
       sales: item.sales ?? '',
-      counted: item.counted ?? ''
+      order: item.order ?? '',
+      notes: item.notes || ''
     }));
     renderTable();
-    showNotice(`נטענו ${state.items.length} פריטים ישירות מגיליון Google Sheets.`, 'success');
+    showNotice(`נטענו ${state.items.length} פריטים מהגיליון (שבוע: ${state.activeWeekLabel || 'אחרון'}).`, 'success');
   } catch (err) {
     showNotice('שגיאה בטעינת הגיליון: ' + err.message, 'error');
   } finally {
@@ -445,7 +747,6 @@ async function analyzeUploads() {
 
   setLoading(els.analyzeBtn, els.analyzeBtnSpinner, els.analyzeBtnLabel, true, 'מנתח...');
   try {
-    // במידה ויש חיבור, נמשוך שמות פריטים קיימים לשיפור הדיוק של הזיהוי
     const scriptUrl = getScriptUrl();
     if (scriptUrl && state.knownSheetItems.length === 0) {
       try {
@@ -460,35 +761,33 @@ async function analyzeUploads() {
     }
 
     const mergedMap = new Map();
-
-    // שומרים מלאי פתיחה ידוע מהגיליון כבסיס
     state.items.forEach(item => {
-      const key = makeItemKey(item.sku, item.name);
+      const key = makeItemKey(item.name);
       if (key) mergedMap.set(key, { ...item });
     });
 
     const upsertRow = (incoming, kind) => {
-      const sku = String(incoming.sku || '').trim();
       const name = String(incoming.name || '').trim();
-      if (!sku && !name) return;
+      if (!name) return;
 
-      // התאמה חכמה מול פריט קיים בטבלה או בגיליון
-      let matchKey = findMatchingKey(mergedMap, sku, name);
-      if (!matchKey) {
-        const known = findKnownSheetItem(sku, name);
-        const finalSku = sku || (known ? known.sku : '');
-        const finalName = name || (known ? known.name : '');
-        matchKey = makeItemKey(finalSku, finalName);
+      let matchKey = makeItemKey(name);
+      if (!mergedMap.has(matchKey)) {
+        const known = findKnownSheetItem(name);
         mergedMap.set(matchKey, {
-          sku: finalSku,
-          name: finalName,
+          department: incoming.department || (known ? known.department : ''),
+          name: known ? known.name : name,
+          supplier: incoming.supplier || (known ? known.supplier : ''),
           opening: known && known.opening !== null ? known.opening : (incoming.opening ?? ''),
+          counted: '',
           sales: '',
-          counted: ''
+          order: '',
+          notes: ''
         });
       }
 
       const row = mergedMap.get(matchKey);
+      if (incoming.department && !row.department) row.department = incoming.department;
+      if (incoming.supplier && !row.supplier) row.supplier = incoming.supplier;
       if (incoming.opening !== undefined && incoming.opening !== null && incoming.opening !== '') {
         row.opening = toNumber(incoming.opening);
       }
@@ -499,6 +798,10 @@ async function analyzeUploads() {
         if (incoming.sales !== undefined && incoming.sales !== null && incoming.sales !== '') {
           row.sales = toNumber(incoming.sales);
         }
+        if (incoming.order !== undefined && incoming.order !== null && incoming.order !== '') {
+          row.order = toNumber(incoming.order);
+        }
+        if (incoming.notes) row.notes = incoming.notes;
       } else if (kind === 'sales') {
         if (incoming.sales !== undefined && incoming.sales !== null && incoming.sales !== '') {
           row.sales = toNumber(incoming.sales);
@@ -530,7 +833,7 @@ async function analyzeUploads() {
     if (extractedCount === 0) {
       showNotice('לא זוהו שורות פריטים בקבצים שהועלו. בדוק שהתמונה ברורה או שכותרות הקובץ תקינות.', 'warning');
     } else {
-      showNotice(`הניתוח הושלם! זוהו ${extractedCount} רשומות ואוחדו ל-${state.items.length} פריטים בטבלה. בדוק לפני העדכון לגיליון.`, 'success');
+      showNotice(`הניתוח הושלם! זוהו ${extractedCount} רשומות ואוחדו ל-${state.items.length} פריטים בטבלה.`, 'success');
     }
   } catch (err) {
     showNotice('שגיאה בניתוח הקבצים: ' + err.message, 'error');
@@ -543,55 +846,117 @@ async function parseSpreadsheetFile(file, kind) {
   const buf = await file.arrayBuffer();
   const workbook = XLSX.read(buf, { type: 'array' });
   const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-  const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+  const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
+  // זיהוי אוטומטי של שורת הכותרת (שורה 4 בקובץ השבועי הרב-עמודתי או שורה 1 בקובץ רגיל)
+  let headerRowIdx = -1;
+  for (let i = 0; i < Math.min(matrix.length, 10); i++) {
+    const row = matrix[i].map(c => String(c || '').trim());
+    if (row.some(c => c === 'פריט' || c === 'שם פריט')) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+  if (headerRowIdx === -1) headerRowIdx = 0;
+
+  const headers = matrix[headerRowIdx].map(c => String(c || '').trim());
+  const weekStarts = [];
+  headers.forEach((h, i) => {
+    if (h.includes('מלאי פתיחה')) weekStarts.push(i);
+  });
+
+  // מצב 1: קובץ שבועי מלא כמו גיליון_מעקב_מלאיםאוטומטי (מחלקה, פריט, ספק + בלוקים של 7 עמודות)
+  if (weekStarts.length >= 2) {
+    const cDept = headers.findIndex(h => h.includes('מחלקה'));
+    const cItem = headers.findIndex(h => h === 'פריט' || h.includes('שם פריט'));
+    const cSup = headers.findIndex(h => h.includes('ספק'));
+
+    // בחירת השבוע האחרון שבו יש נתוני סגירה/מכירות (או השבוע האחרון)
+    let chosenStart = weekStarts[weekStarts.length - 1];
+    for (let w = weekStarts.length - 1; w >= 0; w--) {
+      const s = weekStarts[w];
+      const hasData = matrix.slice(headerRowIdx + 1).some(r =>
+        String(r[s + 2] ?? '').trim() !== '' || String(r[s + 3] ?? '').trim() !== ''
+      );
+      if (hasData) {
+        chosenStart = s;
+        break;
+      }
+    }
+
+    const label = headers[chosenStart].replace('מלאי פתיחה', '').trim();
+    state.activeWeekLabel = label;
+
+    return matrix.slice(headerRowIdx + 1).map(r => ({
+      department: cDept >= 0 ? String(r[cDept] || '').trim() : '',
+      name: cItem >= 0 ? String(r[cItem] || '').trim() : '',
+      supplier: cSup >= 0 ? String(r[cSup] || '').trim() : '',
+      opening: toNumber(r[chosenStart]),
+      counted: toNumber(r[chosenStart + 2]),
+      sales: toNumber(r[chosenStart + 3]),
+      order: toNumber(r[chosenStart + 5]),
+      notes: String(r[chosenStart + 6] || '').trim()
+    })).filter(item => item.name);
+  }
+
+  // מצב 2: קובץ טבלה סטנדרטי (עמודה אחת לכל שדה)
+  const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { range: headerRowIdx, defval: '' });
   return jsonRows.map(obj => {
-    const sku = pickColumn(obj, ['מק"ט', 'מקט', 'קוד', 'קוד פריט', 'sku', 'code', 'id', 'barcode', 'ברקוד']);
-    const name = pickColumn(obj, ['שם פריט', 'פריט', 'מוצר', 'שם מוצר', 'תיאור', 'name', 'item', 'product', 'description']);
-    const opening = pickColumn(obj, ['מלאי פתיחה', 'פתיחה', 'opening', 'start', 'initial']);
-    const salesRaw = pickColumn(obj, ['מכירות', 'נמכר', 'כמות שנמכרה', 'מכירה', 'sales', 'sold', 'qty sold']);
-    const countedRaw = pickColumn(obj, ['ספירה נוכחית', 'ספירה', 'מלאי נוכחי', 'כמות', 'כמות בפועל', 'מלאי בפועל', 'counted', 'count', 'qty', 'quantity', 'stock']);
+    const department = pickColumn(obj, ['מחלקה', 'קטגוריה', 'department', 'category']);
+    const name = pickColumn(obj, ['פריט', 'שם פריט', 'מוצר', 'שם מוצר', 'תיאור', 'name', 'item', 'product']);
+    const supplier = pickColumn(obj, ['ספק', 'supplier']);
+    const opening = pickColumn(obj, ['מלאי פתיחה', 'פתיחה', 'opening']);
+    const countedRaw = pickColumn(obj, ['מלאי סגירה', 'ספירה נוכחית', 'ספירה', 'מלאי נוכחי', 'כמות בפועל', 'counted', 'count', 'stock']);
+    const salesRaw = pickColumn(obj, ['נמכר', 'my shop', 'מכירות', 'כמות שנמכרה', 'sales', 'sold']);
+    const orderRaw = pickColumn(obj, ['הזמנה', 'order']);
+    const notesRaw = pickColumn(obj, ['הערות', 'notes', 'comment']);
 
     if (kind === 'sales') {
       return {
-        sku: String(sku || '').trim(),
+        department: String(department || '').trim(),
         name: String(name || '').trim(),
+        supplier: String(supplier || '').trim(),
         sales: salesRaw !== '' ? toNumber(salesRaw) : (countedRaw !== '' ? toNumber(countedRaw) : '')
       };
     }
 
     return {
-      sku: String(sku || '').trim(),
+      department: String(department || '').trim(),
       name: String(name || '').trim(),
+      supplier: String(supplier || '').trim(),
       opening: opening !== '' ? toNumber(opening) : '',
+      counted: countedRaw !== '' ? toNumber(countedRaw) : '',
       sales: salesRaw !== '' ? toNumber(salesRaw) : '',
-      counted: countedRaw !== '' ? toNumber(countedRaw) : ''
+      order: orderRaw !== '' ? toNumber(orderRaw) : '',
+      notes: String(notesRaw || '').trim()
     };
-  }).filter(r => r.sku || r.name);
+  }).filter(r => r.name);
 }
 
 async function parseImageWithGemini(file, kind, apiKey) {
   const model = localStorage.getItem(STORAGE_KEYS.geminiModel) || 'gemini-2.5-flash';
   const base64Data = await fileToBase64(file);
   const catalogHint = state.knownSheetItems.length > 0
-    ? `\nExisting catalog items in the restaurant sheet (match names/SKUs to these when appropriate):\n` +
-      state.knownSheetItems.slice(0, 120).map(i => `- ${i.sku}: ${i.name}`).join('\n')
+    ? `
+Existing catalog items (match names to these when appropriate):
+` +
+      state.knownSheetItems.slice(0, 160).map(i => `- ${i.department ? i.department + ' / ' : ''}${i.name}`).join('\n')
     : '';
 
   const prompt = kind === 'inventory'
-    ? `You are an expert OCR assistant for a restaurant/café inventory system in Israel (Hebrew and English).
+    ? `You are an expert OCR assistant for a café inventory system in Israel (Hebrew and English).
 Extract all inventory count rows visible in this image (printed or handwritten).
-Return ONLY a JSON object with key "items", which is an array of objects with fields:
-- "sku": string (empty string if not shown)
-- "name": string (item name as written or matched to existing catalog)
-- "counted": number (actual counted quantity)
-- "opening": number or null (only if explicitly shown)
+Return ONLY a JSON object with key "items", array of objects with:
+- "department": string (empty if not shown)
+- "name": string (item name)
+- "counted": number (closing count / actual quantity)
+- "opening": number or null (only if shown)
+- "order": number or null (only if shown)
 Ignore totals, headers, dates, or signature rows.${catalogHint}`
-    : `You are an expert OCR assistant for a restaurant/café POS sales report / Z-report in Israel (Hebrew and English).
+    : `You are an expert OCR assistant for a MY SHOP POS sales report in Israel (Hebrew and English).
 Extract all sold items and their quantities sold from this image.
-Return ONLY a JSON object with key "items", which is an array of objects with fields:
-- "sku": string (empty string if not shown)
-- "name": string (item name as written or matched to existing catalog)
+Return ONLY a JSON object with key "items", array of objects with:
+- "name": string (item name)
 - "sales": number (quantity sold; do NOT put monetary totals/prices here)
 Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
 
@@ -637,26 +1002,34 @@ async function syncToSheet() {
     return;
   }
 
+  const validItems = state.items.filter(i => i.name);
+  const anyCounted = validItems.some(i => i.counted !== '' && i.counted !== null && i.counted !== undefined);
+  const anySales = validItems.some(i => i.sales !== '' && i.sales !== null && i.sales !== undefined);
+  const syncMode = (anyCounted && anySales) ? 'both' : (anySales ? 'sales' : 'inventory');
+  const selectedWeek = els.weekSelect ? els.weekSelect.value : '';
+
   const payload = {
-    mode: 'both',
+    mode: syncMode,
+    weekCol: (selectedWeek && selectedWeek !== '__new__') ? Number(selectedWeek) : null,
+    createNewWeek: selectedWeek === '__new__',
     source: buildSourceLabel(),
     date: els.updateDate.value,
     salesAction: els.salesAction.value,
     notes: els.updateNotes.value.trim(),
-    items: state.items
-      .filter(i => i.sku || i.name)
-      .map(i => ({
-        sku: String(i.sku || '').trim(),
-        name: String(i.name || '').trim(),
-        opening: i.opening === '' ? null : Number(i.opening),
-        sales: i.sales === '' ? null : Number(i.sales),
-        counted: i.counted === '' ? null : Number(i.counted)
-      }))
+    items: validItems.map(i => ({
+      department: String(i.department || '').trim(),
+      name: String(i.name || '').trim(),
+      supplier: String(i.supplier || '').trim(),
+      opening: i.opening === '' ? null : Number(i.opening),
+      counted: i.counted === '' ? null : Number(i.counted),
+      sales: i.sales === '' ? null : Number(i.sales),
+      order: i.order === '' ? null : Number(i.order),
+      notes: String(i.notes || '').trim()
+    }))
   };
 
   setLoading(els.syncSheetBtn, els.syncBtnSpinner, els.syncBtnLabel, true, 'מעדכן...');
   try {
-    // שליחה כ-text/plain מונעת בעיות CORS preflight ב-Google Apps Script
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -666,7 +1039,7 @@ async function syncToSheet() {
     if (!data || !data.ok) {
       throw new Error((data && data.error) || 'שגיאה בעדכון הגיליון');
     }
-    showNotice(`הגיליון עודכן בהצלחה! עודכנו ${data.updated} פריטים, נוספו ${data.added} פריטים חדשים (${data.logged} רשומות תועדו בהיסטוריה).`, 'success');
+    showNotice(`הגיליון עודכן בהצלחה (שבוע ${data.weekLabel || ''})! עודכנו ${data.updated} פריטים, נוספו ${data.added} חדשים.`, 'success');
   } catch (err) {
     showNotice('שגיאה בסנכרון מול Google Sheets: ' + err.message, 'error');
   } finally {
@@ -683,21 +1056,11 @@ function renderTable() {
     .filter(({ item }) => {
       if (!state.filter) return true;
       return String(item.name || '').toLowerCase().includes(state.filter) ||
-             String(item.sku || '').toLowerCase().includes(state.filter);
+             String(item.department || '').toLowerCase().includes(state.filter) ||
+             String(item.supplier || '').toLowerCase().includes(state.filter);
     });
 
-  let okCount = 0, shortCount = 0, overCount = 0;
-  state.items.forEach(item => {
-    const calc = computeRow(item);
-    if (calc.statusKey === 'ok') okCount++;
-    else if (calc.statusKey === 'short') shortCount++;
-    else if (calc.statusKey === 'over') overCount++;
-  });
-
-  els.kpiTotal.textContent = state.items.length;
-  els.kpiOk.textContent = okCount;
-  els.kpiShort.textContent = shortCount;
-  els.kpiOver.textContent = overCount;
+  updateKpis();
 
   if (state.items.length === 0) {
     els.emptyState.classList.remove('hidden');
@@ -706,25 +1069,28 @@ function renderTable() {
   }
 
   els.emptyState.classList.add('hidden');
-  els.footerSummary.textContent = `מציג ${filtered.length} מתוך ${state.items.length} פריטים • התאריכים והנוסחאות מתעדכנים אוטומטית בגיליון.`;
+  const weekTag = state.activeWeekLabel ? ` • שבוע: ${state.activeWeekLabel}` : '';
+  els.footerSummary.textContent = `מציג ${filtered.length} מתוך ${state.items.length} פריטים${weekTag} • לא במלאי סגירה = פתיחה - סגירה • פחת = לא במלאי - MY SHOP`;
 
   filtered.forEach(({ item, idx }) => {
     const calc = computeRow(item);
     const tr = document.createElement('tr');
     tr.dataset.idx = idx;
 
-    const gapClass = calc.gap === null ? '' : (calc.gap < 0 ? 'neg' : (calc.gap > 0 ? 'pos' : 'zero'));
-    const gapText = calc.gap === null ? '—' : (calc.gap > 0 ? `+${calc.gap}` : String(calc.gap));
+    const wasteClass = calc.waste === null ? '' : (calc.waste > 0 ? 'neg' : (calc.waste < 0 ? 'pos' : 'zero'));
+    const wasteText = calc.waste === null ? '—' : String(calc.waste);
 
     tr.innerHTML = `
-      <td><input class="cell-input sku" data-field="sku" value="${escapeAttr(item.sku)}" placeholder="SKU" /></td>
+      <td><input class="cell-input" data-field="department" value="${escapeAttr(item.department)}" placeholder="מחלקה" /></td>
       <td><input class="cell-input" data-field="name" value="${escapeAttr(item.name)}" placeholder="שם הפריט" /></td>
+      <td><input class="cell-input" data-field="supplier" value="${escapeAttr(item.supplier)}" placeholder="ספק" /></td>
       <td class="center"><input class="cell-input num" type="number" step="any" data-field="opening" value="${escapeAttr(item.opening)}" placeholder="0" /></td>
-      <td class="center"><input class="cell-input num" type="number" step="any" data-field="sales" value="${escapeAttr(item.sales)}" placeholder="0" /></td>
-      <td class="center"><span class="calc-val" data-role="expected">${calc.expected === null ? '—' : calc.expected}</span></td>
+      <td class="center"><span class="calc-val" data-role="used">${calc.used === null ? '—' : calc.used}</span></td>
       <td class="center"><input class="cell-input num" type="number" step="any" data-field="counted" value="${escapeAttr(item.counted)}" placeholder="—" /></td>
-      <td class="center"><span class="calc-val ${gapClass}" data-role="gap">${gapText}</span></td>
-      <td class="center"><span class="badge ${calc.badgeClass}" data-role="status">${calc.statusText}</span></td>
+      <td class="center"><input class="cell-input num" type="number" step="any" data-field="sales" value="${escapeAttr(item.sales)}" placeholder="0" /></td>
+      <td class="center"><span class="calc-val ${wasteClass}" data-role="waste">${wasteText}</span></td>
+      <td class="center"><input class="cell-input num" type="number" step="any" data-field="order" value="${escapeAttr(item.order)}" placeholder="0" /></td>
+      <td><input class="cell-input" data-field="notes" value="${escapeAttr(item.notes)}" placeholder="הערות" /></td>
       <td class="center"><button type="button" class="btn-danger-ghost" data-action="delete" title="מחק שורה">מחק</button></td>
     `;
 
@@ -748,22 +1114,20 @@ function renderTable() {
 
 function updateRowComputed(tr, item) {
   const calc = computeRow(item);
-  tr.querySelector('[data-role="expected"]').textContent = calc.expected === null ? '—' : calc.expected;
-  const gapEl = tr.querySelector('[data-role="gap"]');
-  gapEl.textContent = calc.gap === null ? '—' : (calc.gap > 0 ? `+${calc.gap}` : String(calc.gap));
-  gapEl.className = 'calc-val ' + (calc.gap === null ? '' : (calc.gap < 0 ? 'neg' : (calc.gap > 0 ? 'pos' : 'zero')));
-  const statusEl = tr.querySelector('[data-role="status"]');
-  statusEl.textContent = calc.statusText;
-  statusEl.className = `badge ${calc.badgeClass}`;
+  tr.querySelector('[data-role="used"]').textContent = calc.used === null ? '—' : calc.used;
+  const wasteEl = tr.querySelector('[data-role="waste"]');
+  wasteEl.textContent = calc.waste === null ? '—' : String(calc.waste);
+  wasteEl.className = 'calc-val ' + (calc.waste === null ? '' : (calc.waste > 0 ? 'neg' : (calc.waste < 0 ? 'pos' : 'zero')));
 }
 
 function updateKpis() {
   let okCount = 0, shortCount = 0, overCount = 0;
   state.items.forEach(item => {
     const calc = computeRow(item);
-    if (calc.statusKey === 'ok') okCount++;
-    else if (calc.statusKey === 'short') shortCount++;
-    else if (calc.statusKey === 'over') overCount++;
+    if (calc.waste === null) return;
+    if (calc.waste === 0) okCount++;
+    else if (calc.waste > 0) shortCount++;
+    else overCount++;
   });
   els.kpiTotal.textContent = state.items.length;
   els.kpiOk.textContent = okCount;
@@ -773,26 +1137,17 @@ function updateKpis() {
 
 function computeRow(item) {
   const hasOpening = item.opening !== '' && item.opening !== null && item.opening !== undefined;
-  const hasSales = item.sales !== '' && item.sales !== null && item.sales !== undefined;
   const hasCounted = item.counted !== '' && item.counted !== null && item.counted !== undefined;
+  const hasSales = item.sales !== '' && item.sales !== null && item.sales !== undefined;
 
   const opening = hasOpening ? Number(item.opening) : 0;
-  const sales = hasSales ? Number(item.sales) : 0;
   const counted = hasCounted ? Number(item.counted) : null;
+  const sales = hasSales ? Number(item.sales) : null;
 
-  const expected = (hasOpening || hasSales) ? round2(opening - sales) : null;
-  const gap = (expected !== null && counted !== null && !isNaN(counted)) ? round2(counted - expected) : null;
+  const used = (hasCounted && !isNaN(counted)) ? round2(opening - counted) : null;
+  const waste = (used !== null && sales !== null && !isNaN(sales)) ? round2(used - sales) : null;
 
-  if (gap === null) {
-    return { expected, gap: null, statusKey: 'wait', statusText: 'ממתין לספירה', badgeClass: 'badge-wait' };
-  }
-  if (gap === 0) {
-    return { expected, gap, statusKey: 'ok', statusText: 'תקין', badgeClass: 'badge-ok' };
-  }
-  if (gap < 0) {
-    return { expected, gap, statusKey: 'short', statusText: 'חוסר', badgeClass: 'badge-short' };
-  }
-  return { expected, gap, statusKey: 'over', statusText: 'עודף', badgeClass: 'badge-over' };
+  return { used, waste };
 }
 
 function exportCsv() {
@@ -800,26 +1155,39 @@ function exportCsv() {
     showNotice('אין נתונים לייצוא.', 'warning');
     return;
   }
-  const headers = ['מק"ט', 'שם פריט', 'מלאי פתיחה', 'מכירות', 'מלאי צפוי', 'ספירה נוכחית', 'פער / חוסר', 'סטטוס', 'תאריך עדכון'];
+  const lbl = state.activeWeekLabel || els.updateDate.value || 'נוכחי';
+  const headers = [
+    'מחלקה',
+    'פריט',
+    'ספק',
+    `מלאי פתיחה ${lbl}`,
+    `לא במלאי סגירה ${lbl}`,
+    `מלאי סגירה ${lbl}`,
+    `נמכר ${lbl} MY SHOP`,
+    'פחת',
+    `הזמנה ${lbl}`,
+    'הערות'
+  ];
   const rows = state.items.map(item => {
     const calc = computeRow(item);
     return [
-      item.sku || '',
+      item.department || '',
       item.name || '',
+      item.supplier || '',
       item.opening ?? '',
-      item.sales ?? '',
-      calc.expected ?? '',
+      calc.used ?? '',
       item.counted ?? '',
-      calc.gap ?? '',
-      calc.statusText,
-      els.updateDate.value
+      item.sales ?? '',
+      calc.waste ?? '',
+      item.order ?? '',
+      item.notes || ''
     ].map(csvEscape).join(',');
   });
-  const csv = '\uFEFF' + [headers.map(csvEscape).join(','), ...rows].join('\r\n');
+  const csv = '﻿' + [headers.map(csvEscape).join(','), ...rows].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `inventory-sync-${els.updateDate.value || 'export'}.csv`;
+  link.download = `גיליון_מעקב_מלאים_${lbl}.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
 }
@@ -851,29 +1219,17 @@ function pickColumn(obj, candidates) {
   return '';
 }
 
-function makeItemKey(sku, name) {
-  const s = String(sku || '').trim().toLowerCase();
-  const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return s ? `sku:${s}` : (n ? `name:${n}` : '');
+function makeItemKey(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/["'״׳`]/g, '')
+    .replace(/\s+/g, ' ');
 }
 
-function findMatchingKey(map, sku, name) {
-  const s = String(sku || '').trim().toLowerCase();
-  const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  for (const [k, v] of map.entries()) {
-    if (s && String(v.sku || '').trim().toLowerCase() === s) return k;
-    if (n && String(v.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === n) return k;
-  }
-  return null;
-}
-
-function findKnownSheetItem(sku, name) {
-  const s = String(sku || '').trim().toLowerCase();
-  const n = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return state.knownSheetItems.find(item =>
-    (s && String(item.sku || '').trim().toLowerCase() === s) ||
-    (n && String(item.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === n)
-  ) || null;
+function findKnownSheetItem(name) {
+  const n = makeItemKey(name);
+  return state.knownSheetItems.find(item => makeItemKey(item.name) === n) || null;
 }
 
 function fileToBase64(file) {
@@ -890,7 +1246,9 @@ function fileToBase64(file) {
 }
 
 function toNumber(val) {
+  if (val === '' || val === null || val === undefined) return '';
   const cleaned = String(val).replace(/[^\d.-]/g, '');
+  if (cleaned === '' || cleaned === '-') return '';
   const n = Number(cleaned);
   return isNaN(n) ? '' : round2(n);
 }

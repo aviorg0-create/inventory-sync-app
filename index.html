@@ -24,8 +24,8 @@
           </svg>
         </div>
         <div>
-          <h1>מלאי חכם — מסעדה ובית קפה</h1>
-          <p>העלאת ספירת מלאי ומכירות ועדכון אוטומטי ב-Google Sheets</p>
+          <h1>עגלת קפה אסיף — מלאי חכם</h1>
+          <p>מעקב שבועי (מחלקה · פריט · ספק · פתיחה · סגירה · MY SHOP · פחת · הזמנה)</p>
         </div>
       </div>
 
@@ -73,8 +73,8 @@
               </svg>
             </div>
             <div>
-              <h2>ספירת מלאי</h2>
-              <div class="hint">קובץ Excel / CSV או תמונה של דף ספירה</div>
+              <h2>ספירת מלאי ← מלאי סגירה</h2>
+              <div class="hint">קובץ Excel / CSV או תמונה — ממלא את עמודת מלאי סגירה</div>
             </div>
           </div>
           <label class="btn btn-ghost" style="cursor:pointer;">
@@ -90,7 +90,7 @@
         <div id="inventoryDropzone" class="dropzone">
           <input id="inventoryFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
           <div class="dropzone-content">
-            <strong>גרור קובץ או לחץ לבחירה</strong>
+            <strong>גרור קובץ ספירה או לחץ לבחירה</strong>
             <span>נתמכים: CSV, XLSX, XLS, JPG, PNG, WEBP</span>
           </div>
         </div>
@@ -110,8 +110,8 @@
               </svg>
             </div>
             <div>
-              <h2>תמונת מכירות / דוח קופה</h2>
-              <div class="hint">צילום דוח Z, מסך קופה או קובץ מכירות</div>
+              <h2>דוח מכירות ← MY SHOP</h2>
+              <div class="hint">צילום דוח MY SHOP או קובץ מכירות — ממלא את עמודת נמכר MY SHOP</div>
             </div>
           </div>
           <label class="btn btn-ghost" style="cursor:pointer;">
@@ -127,7 +127,7 @@
         <div id="salesDropzone" class="dropzone">
           <input id="salesFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
           <div class="dropzone-content">
-            <strong>גרור תמונה או קובץ מכירות</strong>
+            <strong>גרור דוח מכירות MY SHOP או תמונה</strong>
             <span>נתמכים: JPG, PNG, WEBP, CSV, XLSX, XLS</span>
           </div>
         </div>
@@ -140,19 +140,26 @@
     <section class="control-bar" aria-label="הגדרות עיבוד">
       <div class="control-fields">
         <div class="field">
+          <label for="weekSelect">שבוע בגיליון</label>
+          <select id="weekSelect">
+            <option value="">השבוע האחרון (אוטומטי)</option>
+            <option value="__new__">+ צור שבוע חדש</option>
+          </select>
+        </div>
+        <div class="field">
           <label for="updateDate">תאריך עדכון</label>
           <input id="updateDate" type="date" />
         </div>
         <div class="field">
-          <label for="salesAction">אופן עדכון מכירות</label>
+          <label for="salesAction">אופן עדכון MY SHOP</label>
           <select id="salesAction">
             <option value="replace">החלף מכירות קיימות</option>
             <option value="add">הוסף למכירות קיימות</option>
           </select>
         </div>
-        <div class="field" style="flex:1; min-width:180px;">
+        <div class="field" style="flex:1; min-width:160px;">
           <label for="updateNotes">הערה (אופציונלי)</label>
-          <input id="updateNotes" type="text" placeholder="למשל: ספירת סגירת משמרת ערב" />
+          <input id="updateNotes" type="text" placeholder="למשל: ספירת סגירת סופ&quot;ש" />
         </div>
       </div>
 
@@ -191,7 +198,7 @@
       <div class="table-toolbar">
         <div class="table-toolbar-right">
           <h2>בדיקה ועריכה לפני סנכרון</h2>
-          <input id="searchInput" class="search-input" type="search" placeholder="חיפוש לפי שם פריט או מק&quot;ט..." />
+          <input id="searchInput" class="search-input" type="search" placeholder="חיפוש לפי פריט, מחלקה או ספק..." />
         </div>
         <div class="topbar-actions">
           <button id="addRowBtn" class="btn btn-secondary" type="button">+ הוסף שורה</button>
@@ -203,14 +210,16 @@
         <table id="itemsTable">
           <thead>
             <tr>
-              <th>מק"ט</th>
-              <th>שם פריט</th>
+              <th>מחלקה</th>
+              <th>פריט</th>
+              <th>ספק</th>
               <th class="center">מלאי פתיחה</th>
-              <th class="center">מכירות</th>
-              <th class="center">מלאי צפוי</th>
-              <th class="center">ספירה נוכחית</th>
-              <th class="center">פער / חוסר</th>
-              <th class="center">סטטוס</th>
+              <th class="center">לא במלאי סגירה</th>
+              <th class="center">מלאי סגירה</th>
+              <th class="center">נמכר MY SHOP</th>
+              <th class="center">פחת</th>
+              <th class="center">הזמנה</th>
+              <th>הערות</th>
               <th class="center">פעולה</th>
             </tr>
           </thead>
