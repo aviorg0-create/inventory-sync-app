@@ -466,7 +466,10 @@ function initDefaults() {
 
   els.scriptUrlInput.value = localStorage.getItem(STORAGE_KEYS.scriptUrl) || '';
   els.geminiKeyInput.value = localStorage.getItem(STORAGE_KEYS.geminiKey) || '';
-  els.geminiModelSelect.value = localStorage.getItem(STORAGE_KEYS.geminiModel) || 'gemini-2.5-flash';
+  const savedModel = localStorage.getItem(STORAGE_KEYS.geminiModel) || '';
+  const activeModel = (!savedModel || savedModel.startsWith('gemini-2.5')) ? 'gemini-3.8-flash' : savedModel;
+  if (savedModel !== activeModel) localStorage.setItem(STORAGE_KEYS.geminiModel, activeModel);
+  els.geminiModelSelect.value = activeModel;
 }
 
 function bindEvents() {
@@ -934,7 +937,11 @@ async function parseSpreadsheetFile(file, kind) {
 }
 
 async function parseImageWithGemini(file, kind, apiKey) {
-  const model = localStorage.getItem(STORAGE_KEYS.geminiModel) || 'gemini-2.5-flash';
+  let model = localStorage.getItem(STORAGE_KEYS.geminiModel) || 'gemini-3.8-flash';
+  if (model.startsWith('gemini-2.5')) {
+    model = 'gemini-3.8-flash';
+    localStorage.setItem(STORAGE_KEYS.geminiModel, model);
+  }
   const base64Data = await fileToBase64(file);
   const catalogHint = state.knownSheetItems.length > 0
     ? `
