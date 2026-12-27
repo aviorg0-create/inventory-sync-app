@@ -10,6 +10,15 @@ const STORAGE_KEYS = {
 // gemini-3.8-pro אינו קיים ב-API ולכן הוסר מהרשימה.
 const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-4-carbon'];
 const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0];
+// שרשרת גיבוי פנימית לעומס זמני (503/429) — מודלים תקפים נוספים
+// שמנסים אוטומטית אם המודל הנבחר עמוס, בלי להציג אותם בהגדרות.
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-4-carbon',
+  'gemini-4-neon'
+];
 
 function normalizeGeminiModel(model) {
   return GEMINI_MODELS.includes(model) ? model : DEFAULT_GEMINI_MODEL;
@@ -976,7 +985,7 @@ Return ONLY a JSON object with key "items", array of objects with:
 - "sales": number (quantity sold; do NOT put monetary totals/prices here)
 Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
 
-  const fallbackModels = [model, ...GEMINI_MODELS].filter((m, i, arr) => arr.indexOf(m) === i);
+  const fallbackModels = [model, ...GEMINI_FALLBACK_MODELS].filter((m, i, arr) => arr.indexOf(m) === i);
   const bodyStr = JSON.stringify({
     contents: [{
       parts: [
@@ -991,14 +1000,18 @@ Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
   });
 
   let lastErr = null;
-  for (let i = 0; i < fallbackModels.length; i++) {
-    const candidateModel = fallbackModels[i];
-    const maxAttempts = i === 0 ? 2 : 1;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  // שני סבבים על כל שרשרת המודלים: עומס זמני (503/429) או מודל
+  // לא קיים (404) מעבירים מיד למודל הבא, ובין הסבבים ממתינים מעט.
+  for (let round = 0; round < 2; round++) {
+    if (round > 0) await new Promise(r => setTimeout(r, 4000));
+    for (const candidateModel of fallbackModels) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
         body: bodyStr
       });
 
@@ -1012,13 +1025,7 @@ Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
       const errText = await res.text();
       lastErr = new Error(`שגיאת Gemini API (${res.status} - ${candidateModel}): ${errText.slice(0, 180)}`);
 
-      // ניסיון חוזר אוטומטי רק בעומס זמני (503 / 429)
-      if (res.status === 503 || res.status === 429) {
-        await new Promise(r => setTimeout(r, 1500));
-        continue;
-      }
-      // מודל לא קיים / הופסק (404) — עוברים למודל הבא ברשימה
-      if (res.status === 404) break;
+      if (res.status === 503 || res.status === 429 || res.status === 404) continue;
       throw lastErr;
     }
   }
