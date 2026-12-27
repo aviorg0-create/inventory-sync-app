@@ -6,6 +6,15 @@ const STORAGE_KEYS = {
   geminiModel: 'inv_sync_gemini_model'
 };
 
+// רק מודלים שקיימים ב-Gemini API (v1beta) ותומכים בפענוח תמונות.
+// gemini-3.8-pro אינו קיים ב-API ולכן הוסר מהרשימה.
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-4-carbon'];
+const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0];
+
+function normalizeGeminiModel(model) {
+  return GEMINI_MODELS.includes(model) ? model : DEFAULT_GEMINI_MODEL;
+}
+
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1PTKcJAHeoRtK_3u4K38eKwVU2gh3dEhiijxA2jfKiy8/edit';
 
 const APPS_SCRIPT_CODE = `/**
@@ -467,7 +476,7 @@ function initDefaults() {
   els.scriptUrlInput.value = localStorage.getItem(STORAGE_KEYS.scriptUrl) || '';
   els.geminiKeyInput.value = localStorage.getItem(STORAGE_KEYS.geminiKey) || '';
   const savedModel = localStorage.getItem(STORAGE_KEYS.geminiModel) || '';
-  const activeModel = (!savedModel || savedModel.startsWith('gemini-2.5')) ? 'gemini-3.8-flash' : savedModel;
+  const activeModel = normalizeGeminiModel(savedModel);
   if (savedModel !== activeModel) localStorage.setItem(STORAGE_KEYS.geminiModel, activeModel);
   els.geminiModelSelect.value = activeModel;
 }
@@ -937,9 +946,9 @@ async function parseSpreadsheetFile(file, kind) {
 }
 
 async function parseImageWithGemini(file, kind, apiKey) {
-  let model = localStorage.getItem(STORAGE_KEYS.geminiModel) || 'gemini-3.8-flash';
-  if (model.startsWith('gemini-2.5')) {
-    model = 'gemini-3.8-flash';
+  const savedModel = localStorage.getItem(STORAGE_KEYS.geminiModel) || '';
+  const model = normalizeGeminiModel(savedModel);
+  if (savedModel !== model) {
     localStorage.setItem(STORAGE_KEYS.geminiModel, model);
   }
   const base64Data = await fileToBase64(file);
@@ -967,7 +976,7 @@ Return ONLY a JSON object with key "items", array of objects with:
 - "sales": number (quantity sold; do NOT put monetary totals/prices here)
 Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
 
-  const fallbackModels = [model, 'gemini-3.8-flash', 'gemini-3.8-pro'].filter((m, i, arr) => arr.indexOf(m) === i);
+  const fallbackModels = [model, ...GEMINI_MODELS].filter((m, i, arr) => arr.indexOf(m) === i);
   const bodyStr = JSON.stringify({
     contents: [{
       parts: [
@@ -1008,6 +1017,8 @@ Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
         await new Promise(r => setTimeout(r, 1500));
         continue;
       }
+      // מודל לא קיים / הופסק (404) — עוברים למודל הבא ברשימה
+      if (res.status === 404) break;
       throw lastErr;
     }
   }
