@@ -3,7 +3,8 @@
 const STORAGE_KEYS = {
   scriptUrl: 'inv_sync_script_url',
   geminiKey: 'inv_sync_gemini_key',
-  geminiModel: 'inv_sync_gemini_model'
+  geminiModel: 'inv_sync_gemini_model',
+  mappings: 'inv_sync_myshop_mappings'
 };
 
 // רק מודלים שקיימים ב-Gemini API (v1beta) ותומכים בפענוח תמונות.
@@ -435,13 +436,60 @@ const DEMO_ITEMS = [
   { department: 'משקאות קלים', name: 'קוקה קולה', supplier: 'סקול מרקט', opening: 41, counted: 29, sales: 8, order: 24, notes: '' }
 ];
 
+const DEFAULT_MAPPINGS = [
+  // לחמים וכריכים (לפי הנוסחה של עגלת קפה אסיף)
+  { from: 'טוסט איטלינו', to: "פוקצ'ה כריך", factor: 1 },
+  { from: 'בוקר בקטנה', to: "פוקצ'ה כריך", factor: 1 },
+  { from: 'כריך רענן', to: "פוקצ'ה כריך", factor: 1 },
+  { from: 'הרענני - כריך גבינה וירק', to: "פוקצ'ה כריך", factor: 1 },
+  { from: 'כריך אדמתי', to: "פוקצ'ה כריך", factor: 1 },
+  { from: 'אוסטרי בקיבוץ', to: 'פרעצל', factor: 1 },
+  { from: 'כריך אוסטרי בקיבוץ', to: 'פרעצל', factor: 1 },
+  { from: "פוקצ'ה", to: "פוקצ'ה שטוחה", factor: 1 },
+  { from: 'בייגל אבוקדו', to: 'בייגל עגול', factor: 1 },
+  // בורקס
+  { from: 'בורקס טורקי פיצה', to: 'בורקס טורקי', factor: 1 },
+  { from: 'בורקס טורקי תרד גבינה', to: 'בורקס טורקי', factor: 1 },
+  // מאפים וקינוחים (כולל מארזים ×2)
+  { from: '2 כדורי שוקולד עם סוכריות', to: 'כדורי שוקולד', factor: 2 },
+  { from: '2 מקרון צבעוני', to: 'מקרון (ללא גלוטן)', factor: 2 },
+  { from: '2 אלפחורס', to: 'אלפחורס', factor: 2 },
+  { from: 'מאפה שקדים', to: 'שקדים', factor: 1 },
+  { from: 'בריוש שוקולד נגט', to: 'בריוש', factor: 1 },
+  { from: "קרואסון פטה מנצ'גו", to: "מאפה פטה מנצ'גו", factor: 1 },
+  { from: 'קיש בטטה טבעוני ללא קמח', to: 'קיש בטטה קטן', factor: 1 },
+  { from: 'קיש בצל ויין לבן', to: 'קיש בצל קטן', factor: 1 },
+  { from: 'קיש פטריות משובח', to: 'קיש פטריות קטן', factor: 1 },
+  { from: 'מגולגלת קינדר', to: 'רולדת קינדר', factor: 1 },
+  { from: 'פאי תפוחים רשת', to: 'פאי תפוחים', factor: 1 },
+  { from: 'גבינה פירורים', to: 'גבינת פירורים', factor: 1 },
+  { from: 'עוגת הולי קינדר', to: 'הולי קוקי - נוטלה', factor: 1 },
+  { from: 'הולי קוקי פיסטוק - דובאי', to: 'הולי קוקי דובאי', factor: 1 },
+  { from: "ג'חנון אמיתי", to: "ג'חנון", factor: 1 },
+  // שתייה קרה
+  { from: 'תפוח תמח גזר', to: 'תפוחים וגזר', factor: 1 },
+  { from: "תפוח תמח ג'ינג'ר", to: "תפוחים וג'ינגר", factor: 1 },
+  { from: 'תפוח אננס', to: 'תפוחים ואננס', factor: 1 },
+  { from: 'תפוז מנדרינה', to: 'מנדרינה ותפוז', factor: 1 },
+  { from: 'מים מינרליים', to: 'מים מינרלים', factor: 1 },
+  // חליטות תה (מאוחד)
+  { from: 'חליטה אדומה', to: 'חליטת תה', factor: 1 },
+  { from: 'חליטת תה ירוק יסמין', to: 'חליטת תה', factor: 1 },
+  { from: 'חליטת תה קמומיל', to: 'חליטת תה', factor: 1 },
+  { from: 'חליטת תה ירוק', to: 'חליטת תה', factor: 1 },
+  { from: 'חליטת תה לואיזה', to: 'חליטת תה', factor: 1 },
+  { from: 'חליטת צאי סנאלי', to: 'חליטת תה', factor: 1 },
+  { from: "חליטה ג'ינג'ר לימון ודבש", to: 'חליטת תה', factor: 1 }
+];
+
 const state = {
-  inventoryFile: null,
-  salesFile: null,
+  inventoryFiles: [],
+  salesFiles: [],
   items: [],
   knownSheetItems: [],
   activeWeekLabel: '',
-  filter: ''
+  filter: '',
+  mappings: []
 };
 
 // Elements
@@ -468,7 +516,11 @@ function bindElements() {
     'itemsTableBody', 'emptyState', 'footerSummary',
     'exportCsvBtn', 'syncSheetBtn', 'syncBtnSpinner', 'syncBtnLabel',
     'settingsModal', 'closeSettingsBtn', 'scriptUrlInput', 'geminiKeyInput', 'geminiModelSelect',
-    'copyScriptBtn', 'scriptCodePreview', 'testConnectionBtn', 'saveSettingsBtn'
+    'copyScriptBtn', 'scriptCodePreview', 'testConnectionBtn', 'saveSettingsBtn',
+    'openMappingsBtn', 'mappingsModal', 'closeMappingsBtn', 'doneMappingsBtn', 'resetMappingsBtn',
+    'mapFromInput', 'mapToInput', 'mapFactorInput', 'addMappingBtn', 'mappingsTableBody',
+    'openWhatsappBtn', 'whatsappModal', 'closeWhatsappBtn', 'doneWhatsappBtn', 'whatsappOrdersBody',
+    'mobileBottomBar', 'mobileBarCount', 'mobileBarOrders', 'mobileWhatsappBtn', 'mobileSyncBtn'
   ];
   ids.forEach(id => { els[id] = document.getElementById(id); });
 }
@@ -488,6 +540,8 @@ function initDefaults() {
   const activeModel = normalizeGeminiModel(savedModel);
   if (savedModel !== activeModel) localStorage.setItem(STORAGE_KEYS.geminiModel, activeModel);
   els.geminiModelSelect.value = activeModel;
+  state.mappings = loadMappings();
+  renderMappingsTable();
 }
 
 function bindEvents() {
@@ -527,7 +581,69 @@ function bindEvents() {
   els.exportCsvBtn.addEventListener('click', exportCsv);
   els.syncSheetBtn.addEventListener('click', syncToSheet);
 
-  // Modal
+  // Mappings Modal
+  if (els.openMappingsBtn) {
+    els.openMappingsBtn.addEventListener('click', () => {
+      renderMappingsTable();
+      els.mappingsModal.classList.add('open');
+    });
+  }
+  const closeMappings = () => els.mappingsModal && els.mappingsModal.classList.remove('open');
+  if (els.closeMappingsBtn) els.closeMappingsBtn.addEventListener('click', closeMappings);
+  if (els.doneMappingsBtn) els.doneMappingsBtn.addEventListener('click', closeMappings);
+  if (els.mappingsModal) {
+    els.mappingsModal.addEventListener('click', (e) => {
+      if (e.target === els.mappingsModal) closeMappings();
+    });
+  }
+  if (els.addMappingBtn) {
+    els.addMappingBtn.addEventListener('click', () => {
+      const from = (els.mapFromInput.value || '').trim();
+      const to = (els.mapToInput.value || '').trim();
+      const factor = Number(els.mapFactorInput.value) || 1;
+      if (!from || !to) {
+        showNotice('הזן גם שם מוצר ב-MY SHOP וגם שם פריט בגיליון.', 'warning');
+        return;
+      }
+      state.mappings.unshift({ from, to, factor: factor > 0 ? factor : 1 });
+      saveMappings();
+      els.mapFromInput.value = '';
+      els.mapToInput.value = '';
+      els.mapFactorInput.value = '1';
+      renderMappingsTable();
+      showNotice(`נוסף כלל מיפוי: "${from}" ← "${to}" (×${factor > 0 ? factor : 1})`, 'success');
+    });
+  }
+  if (els.resetMappingsBtn) {
+    els.resetMappingsBtn.addEventListener('click', () => {
+      if (!confirm('לאפס את טבלת המיפוי לברירת המחדל של עגלת קפה אסיף?')) return;
+      state.mappings = DEFAULT_MAPPINGS.map(m => ({ ...m }));
+      saveMappings();
+      renderMappingsTable();
+      showNotice('טבלת המיפוי אופסה לברירת המחדל.', 'info');
+    });
+  }
+
+  // WhatsApp Modal
+  const openWhatsapp = () => {
+    renderWhatsappModal();
+    if (els.whatsappModal) els.whatsappModal.classList.add('open');
+  };
+  const closeWhatsapp = () => els.whatsappModal && els.whatsappModal.classList.remove('open');
+  if (els.openWhatsappBtn) els.openWhatsappBtn.addEventListener('click', openWhatsapp);
+  if (els.mobileWhatsappBtn) els.mobileWhatsappBtn.addEventListener('click', openWhatsapp);
+  if (els.closeWhatsappBtn) els.closeWhatsappBtn.addEventListener('click', closeWhatsapp);
+  if (els.doneWhatsappBtn) els.doneWhatsappBtn.addEventListener('click', closeWhatsapp);
+  if (els.whatsappModal) {
+    els.whatsappModal.addEventListener('click', (e) => {
+      if (e.target === els.whatsappModal) closeWhatsapp();
+    });
+  }
+  if (els.mobileSyncBtn) {
+    els.mobileSyncBtn.addEventListener('click', () => syncToSheet());
+  }
+
+  // Settings Modal
   els.openSettingsBtn.addEventListener('click', () => els.settingsModal.classList.add('open'));
   els.closeSettingsBtn.addEventListener('click', () => els.settingsModal.classList.remove('open'));
   els.settingsModal.addEventListener('click', (e) => {
@@ -594,15 +710,25 @@ function bindEvents() {
 }
 
 function setupUploadZone(dropzone, fileInput, cameraInput, kind) {
-  const handleFile = (file) => {
-    if (!file) return;
-    if (kind === 'inventory') state.inventoryFile = file;
-    else state.salesFile = file;
-    renderFilePreview(kind, file);
+  const addFiles = (fileList) => {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (incoming.length === 0) return;
+    const arr = kind === 'inventory' ? state.inventoryFiles : state.salesFiles;
+    incoming.forEach(file => {
+      const dup = arr.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified);
+      if (!dup) arr.push(file);
+    });
+    renderFilePreview(kind);
   };
 
-  fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
-  cameraInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+  fileInput.addEventListener('change', (e) => {
+    addFiles(e.target.files);
+    e.target.value = '';
+  });
+  cameraInput.addEventListener('change', (e) => {
+    addFiles(e.target.files);
+    e.target.value = '';
+  });
 
   ['dragenter', 'dragover'].forEach(evt => {
     dropzone.addEventListener(evt, (e) => {
@@ -617,53 +743,65 @@ function setupUploadZone(dropzone, fileInput, cameraInput, kind) {
     });
   });
   dropzone.addEventListener('drop', (e) => {
-    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (file) handleFile(file);
+    addFiles(e.dataTransfer && e.dataTransfer.files);
   });
 }
 
-function renderFilePreview(kind, file) {
+function renderFilePreview(kind) {
   const container = kind === 'inventory' ? els.inventoryPreview : els.salesPreview;
-  if (!file) {
+  const files = kind === 'inventory' ? state.inventoryFiles : state.salesFiles;
+  if (!files || files.length === 0) {
     container.classList.add('hidden');
     container.innerHTML = '';
     return;
   }
 
-  const isImg = file.type.startsWith('image/');
-  const ext = (file.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4);
-  const sizeKb = file.size < 1024 * 1024
-    ? `${Math.max(1, Math.round(file.size / 1024))} KB`
-    : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
-
   container.classList.remove('hidden');
-  container.innerHTML = `
-    ${isImg ? '<img alt="תצוגה מקדימה" />' : `<div class="file-preview-icon">${escapeHtml(ext)}</div>`}
-    <div class="file-meta">
-      <div class="name">${escapeHtml(file.name)}</div>
-      <div class="size">${isImg ? 'תמונה לפענוח AI' : 'קובץ טבלה'} • ${sizeKb}</div>
-    </div>
-    <button type="button" class="btn-danger-ghost" aria-label="הסר קובץ">הסר</button>
-  `;
+  container.innerHTML = '';
 
-  if (isImg) {
-    const imgEl = container.querySelector('img');
-    const url = URL.createObjectURL(file);
-    imgEl.src = url;
-    imgEl.onload = () => URL.revokeObjectURL(url);
+  if (files.length > 1) {
+    const hdr = document.createElement('div');
+    hdr.className = 'file-preview-header';
+    hdr.innerHTML = `<span>נבחרו ${files.length} קבצים</span><button type="button" class="btn-danger-ghost" data-clear-all="1">נקה הכל</button>`;
+    hdr.querySelector('[data-clear-all]').addEventListener('click', () => {
+      if (kind === 'inventory') state.inventoryFiles = [];
+      else state.salesFiles = [];
+      renderFilePreview(kind);
+    });
+    container.appendChild(hdr);
   }
 
-  container.querySelector('button').addEventListener('click', () => {
-    if (kind === 'inventory') {
-      state.inventoryFile = null;
-      els.inventoryFileInput.value = '';
-      els.inventoryCameraInput.value = '';
-    } else {
-      state.salesFile = null;
-      els.salesFileInput.value = '';
-      els.salesCameraInput.value = '';
+  files.forEach((file, idx) => {
+    const isImg = file.type.startsWith('image/');
+    const ext = (file.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4);
+    const sizeKb = file.size < 1024 * 1024
+      ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+      : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+
+    const row = document.createElement('div');
+    row.className = 'file-preview';
+    row.innerHTML = `
+      ${isImg ? '<img alt="תצוגה מקדימה" />' : `<div class="file-preview-icon">${escapeHtml(ext)}</div>`}
+      <div class="file-meta">
+        <div class="name">${escapeHtml(file.name)}</div>
+        <div class="size">${isImg ? 'תמונה לפענוח AI' : 'קובץ טבלה'} • ${sizeKb}</div>
+      </div>
+      <button type="button" class="btn-danger-ghost" aria-label="הסר קובץ">הסר</button>
+    `;
+
+    if (isImg) {
+      const imgEl = row.querySelector('img');
+      const url = URL.createObjectURL(file);
+      imgEl.src = url;
+      imgEl.onload = () => URL.revokeObjectURL(url);
     }
-    renderFilePreview(kind, null);
+
+    row.querySelector('button').addEventListener('click', () => {
+      files.splice(idx, 1);
+      renderFilePreview(kind);
+    });
+
+    container.appendChild(row);
   });
 }
 
@@ -750,14 +888,14 @@ async function fetchFromSheet() {
 }
 
 async function analyzeUploads() {
-  if (!state.inventoryFile && !state.salesFile) {
+  const totalFiles = state.inventoryFiles.length + state.salesFiles.length;
+  if (totalFiles === 0) {
     showNotice('בחר לפחות קובץ ספירת מלאי או תמונת מכירות לפני הניתוח.', 'warning');
     return;
   }
 
-  const hasImage =
-    (state.inventoryFile && state.inventoryFile.type.startsWith('image/')) ||
-    (state.salesFile && state.salesFile.type.startsWith('image/'));
+  const allFiles = [...state.inventoryFiles, ...state.salesFiles];
+  const hasImage = allFiles.some(f => f.type.startsWith('image/'));
 
   const geminiKey = localStorage.getItem(STORAGE_KEYS.geminiKey) || '';
   if (hasImage && !geminiKey) {
@@ -766,7 +904,7 @@ async function analyzeUploads() {
     return;
   }
 
-  setLoading(els.analyzeBtn, els.analyzeBtnSpinner, els.analyzeBtnLabel, true, 'מנתח...');
+  setLoading(els.analyzeBtn, els.analyzeBtnSpinner, els.analyzeBtnLabel, true, `מנתח 1/${totalFiles}...`);
   try {
     const scriptUrl = getScriptUrl();
     if (scriptUrl && state.knownSheetItems.length === 0) {
@@ -787,11 +925,18 @@ async function analyzeUploads() {
       if (key) mergedMap.set(key, { ...item });
     });
 
-    const upsertRow = (incoming, kind) => {
-      const name = String(incoming.name || '').trim();
-      if (!name) return;
+    // צבירת מכירות מדוחות MY SHOP של הריצה הנוכחית (כולל איחוד כריכים/בורקס/חליטות)
+    const runSalesTotals = new Map();
 
+    const upsertRow = (incoming, kind) => {
+      const rawName = String(incoming.name || '').trim();
+      if (!rawName) return;
+
+      const mapped = applyMapping(rawName);
+      const name = mapped.name;
+      const factor = mapped.factor;
       let matchKey = makeItemKey(name);
+
       if (!mergedMap.has(matchKey)) {
         const known = findKnownSheetItem(name);
         mergedMap.set(matchKey, {
@@ -812,12 +957,14 @@ async function analyzeUploads() {
       if (incoming.opening !== undefined && incoming.opening !== null && incoming.opening !== '') {
         row.opening = toNumber(incoming.opening);
       }
+
       if (kind === 'inventory') {
         if (incoming.counted !== undefined && incoming.counted !== null && incoming.counted !== '') {
           row.counted = toNumber(incoming.counted);
         }
         if (incoming.sales !== undefined && incoming.sales !== null && incoming.sales !== '') {
-          row.sales = toNumber(incoming.sales);
+          const val = toNumber(incoming.sales);
+          if (val !== '') row.sales = round2(val * factor);
         }
         if (incoming.order !== undefined && incoming.order !== null && incoming.order !== '') {
           row.order = toNumber(incoming.order);
@@ -825,25 +972,37 @@ async function analyzeUploads() {
         if (incoming.notes) row.notes = incoming.notes;
       } else if (kind === 'sales') {
         if (incoming.sales !== undefined && incoming.sales !== null && incoming.sales !== '') {
-          row.sales = toNumber(incoming.sales);
+          const val = toNumber(incoming.sales);
+          if (val !== '') {
+            const addVal = round2(val * factor);
+            const prev = runSalesTotals.get(matchKey) || 0;
+            const next = round2(prev + addVal);
+            runSalesTotals.set(matchKey, next);
+            row.sales = next;
+          }
         }
       }
     };
 
     let extractedCount = 0;
+    let processed = 0;
 
-    if (state.inventoryFile) {
-      const rows = state.inventoryFile.type.startsWith('image/')
-        ? await parseImageWithGemini(state.inventoryFile, 'inventory', geminiKey)
-        : await parseSpreadsheetFile(state.inventoryFile, 'inventory');
+    for (const file of state.inventoryFiles) {
+      processed++;
+      els.analyzeBtnLabel.textContent = `מנתח מלאי ${processed}/${totalFiles}...`;
+      const rows = file.type.startsWith('image/')
+        ? await parseImageWithGemini(file, 'inventory', geminiKey)
+        : await parseSpreadsheetFile(file, 'inventory');
       rows.forEach(r => upsertRow(r, 'inventory'));
       extractedCount += rows.length;
     }
 
-    if (state.salesFile) {
-      const rows = state.salesFile.type.startsWith('image/')
-        ? await parseImageWithGemini(state.salesFile, 'sales', geminiKey)
-        : await parseSpreadsheetFile(state.salesFile, 'sales');
+    for (const file of state.salesFiles) {
+      processed++;
+      els.analyzeBtnLabel.textContent = `מנתח MY SHOP ${processed}/${totalFiles}...`;
+      const rows = file.type.startsWith('image/')
+        ? await parseImageWithGemini(file, 'sales', geminiKey)
+        : await parseSpreadsheetFile(file, 'sales');
       rows.forEach(r => upsertRow(r, 'sales'));
       extractedCount += rows.length;
     }
@@ -854,7 +1013,7 @@ async function analyzeUploads() {
     if (extractedCount === 0) {
       showNotice('לא זוהו שורות פריטים בקבצים שהועלו. בדוק שהתמונה ברורה או שכותרות הקובץ תקינות.', 'warning');
     } else {
-      showNotice(`הניתוח הושלם! זוהו ${extractedCount} רשומות ואוחדו ל-${state.items.length} פריטים בטבלה.`, 'success');
+      showNotice(`הניתוח הושלם (${totalFiles} קבצים)! זוהו ${extractedCount} רשומות ואוחדו ל-${state.items.length} פריטים לפי טבלת המיפוי.`, 'success');
     }
   } catch (err) {
     showNotice('שגיאה בניתוח הקבצים: ' + err.message, 'error');
@@ -1177,6 +1336,143 @@ function updateKpis() {
   els.kpiOk.textContent = okCount;
   els.kpiShort.textContent = shortCount;
   els.kpiOver.textContent = overCount;
+  updateMobileBar();
+}
+
+function updateMobileBar() {
+  if (els.mobileBarCount) {
+    els.mobileBarCount.textContent = `${state.items.length} פריטים`;
+  }
+  if (els.mobileBarOrders) {
+    const orderCount = state.items.filter(i => {
+      const n = Number(i.order);
+      return i.order !== '' && i.order !== null && !isNaN(n) && n > 0;
+    }).length;
+    els.mobileBarOrders.textContent = `${orderCount} להזמנה`;
+  }
+}
+
+// Fixed Mapping Table helpers
+function loadMappings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.mappings);
+    if (!raw) return DEFAULT_MAPPINGS.map(m => ({ ...m }));
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_MAPPINGS.map(m => ({ ...m }));
+    return parsed.map(m => ({
+      from: String(m.from || '').trim(),
+      to: String(m.to || '').trim(),
+      factor: Number(m.factor) > 0 ? Number(m.factor) : 1
+    })).filter(m => m.from && m.to);
+  } catch {
+    return DEFAULT_MAPPINGS.map(m => ({ ...m }));
+  }
+}
+
+function saveMappings() {
+  localStorage.setItem(STORAGE_KEYS.mappings, JSON.stringify(state.mappings));
+}
+
+function applyMapping(rawName) {
+  const key = makeItemKey(rawName);
+  const rules = state.mappings && state.mappings.length > 0 ? state.mappings : DEFAULT_MAPPINGS;
+  const exact = rules.find(r => makeItemKey(r.from) === key);
+  if (exact) return { name: exact.to, factor: Number(exact.factor) > 0 ? Number(exact.factor) : 1 };
+  // התאמה חלקית בטוחה (למשל "הרענני" מתאים לכלל של "כריך רענן" / "הרענני")
+  const partial = rules.find(r => {
+    const rk = makeItemKey(r.from);
+    return rk.length >= 4 && key.includes(rk);
+  });
+  if (partial) return { name: partial.to, factor: Number(partial.factor) > 0 ? Number(partial.factor) : 1 };
+  return { name: rawName, factor: 1 };
+}
+
+function renderMappingsTable() {
+  if (!els.mappingsTableBody) return;
+  els.mappingsTableBody.innerHTML = '';
+  state.mappings.forEach((m, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHtml(m.from)}</td>
+      <td><strong>${escapeHtml(m.to)}</strong></td>
+      <td class="center"><span class="mapping-factor-pill">×${m.factor}</span></td>
+      <td class="center"><button type="button" class="btn-danger-ghost" data-del-map="${idx}">מחק</button></td>
+    `;
+    tr.querySelector('[data-del-map]').addEventListener('click', () => {
+      state.mappings.splice(idx, 1);
+      saveMappings();
+      renderMappingsTable();
+    });
+    els.mappingsTableBody.appendChild(tr);
+  });
+}
+
+// WhatsApp Orders Export grouped by supplier
+function renderWhatsappModal() {
+  if (!els.whatsappOrdersBody) return;
+  const groups = new Map();
+  state.items.forEach(item => {
+    const qty = Number(item.order);
+    if (item.order === '' || item.order === null || isNaN(qty) || qty <= 0) return;
+    if (!item.name) return;
+    const sup = String(item.supplier || '').trim() || 'ללא ספק מוגדר';
+    if (!groups.has(sup)) groups.set(sup, []);
+    groups.get(sup).push({ name: item.name, qty: round2(qty), notes: String(item.notes || '').trim() });
+  });
+
+  if (groups.size === 0) {
+    els.whatsappOrdersBody.innerHTML = `
+      <div class="empty-state" style="padding:24px;">
+        <strong>אין כרגע פריטים עם כמות הזמנה גדולה מ-0</strong>
+        <span>טען מהגיליון או הזן כמויות בעמודת "הזמנה", והמערכת תקבץ אוטומטית הודעה נפרדת לכל ספק.</span>
+      </div>
+    `;
+    return;
+  }
+
+  const dateLbl = state.activeWeekLabel || els.updateDate.value || '';
+  els.whatsappOrdersBody.innerHTML = '';
+
+  groups.forEach((list, supplier) => {
+    const lines = [
+      `היי ${supplier}, הזמנה לעגלת קפה אסיף${dateLbl ? ' (' + dateLbl + ')' : ''}:`,
+      ...list.map(i => `• ${i.name}: ${i.qty}${i.notes ? ' (' + i.notes + ')' : ''}`),
+      'תודה רבה!'
+    ];
+    const msg = lines.join('\n');
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+
+    const card = document.createElement('div');
+    card.className = 'wa-supplier-card';
+    card.innerHTML = `
+      <div class="wa-supplier-head">
+        <div class="wa-supplier-title">
+          <strong>${escapeHtml(supplier)}</strong>
+          <span class="wa-count-badge">${list.length} פריטים</span>
+        </div>
+        <div class="wa-supplier-actions">
+          <button type="button" class="btn btn-secondary" data-copy-wa="1">העתק</button>
+          <a class="btn btn-whatsapp" href="${waUrl}" target="_blank" rel="noopener">שלח בוואטסאפ</a>
+        </div>
+      </div>
+      <textarea class="wa-preview" readonly>${escapeHtml(msg)}</textarea>
+    `;
+
+    const ta = card.querySelector('textarea');
+    const copyBtn = card.querySelector('[data-copy-wa]');
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(ta.value);
+      } catch {
+        ta.select();
+        document.execCommand('copy');
+      }
+      copyBtn.textContent = 'הועתק!';
+      setTimeout(() => { copyBtn.textContent = 'העתק'; }, 1600);
+    });
+
+    els.whatsappOrdersBody.appendChild(card);
+  });
 }
 
 function computeRow(item) {
@@ -1243,8 +1539,8 @@ function getScriptUrl() {
 
 function buildSourceLabel() {
   const parts = [];
-  if (state.inventoryFile) parts.push(state.inventoryFile.type.startsWith('image/') ? 'תמונת מלאי' : 'קובץ מלאי');
-  if (state.salesFile) parts.push(state.salesFile.type.startsWith('image/') ? 'תמונת מכירות' : 'קובץ מכירות');
+  if (state.inventoryFiles.length > 0) parts.push(`מלאי (${state.inventoryFiles.length})`);
+  if (state.salesFiles.length > 0) parts.push(`MY SHOP (${state.salesFiles.length})`);
   return parts.length ? parts.join(' + ') : 'עריכה ידנית';
 }
 

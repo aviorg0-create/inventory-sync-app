@@ -50,12 +50,18 @@
           </svg>
           פתח גיליון
         </a>
+        <button id="openMappingsBtn" class="btn btn-secondary" type="button">
+          מיפוי MY SHOP
+        </button>
+        <button id="openWhatsappBtn" class="btn btn-whatsapp" type="button">
+          הזמנות לוואטסאפ
+        </button>
         <button id="openSettingsBtn" class="btn btn-secondary" type="button">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
-          הגדרות וחיבור
+          הגדרות
         </button>
       </div>
     </header>
@@ -82,7 +88,7 @@
             </div>
             <div>
               <h2>ספירת מלאי ← מלאי סגירה</h2>
-              <div class="hint">קובץ Excel / CSV או תמונה — ממלא את עמודת מלאי סגירה</div>
+              <div class="hint">קובץ Excel / CSV או מספר תמונות — ממלא את עמודת מלאי סגירה</div>
             </div>
           </div>
           <label class="btn btn-ghost" style="cursor:pointer;">
@@ -96,14 +102,14 @@
         </div>
 
         <div id="inventoryDropzone" class="dropzone">
-          <input id="inventoryFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
+          <input id="inventoryFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" multiple />
           <div class="dropzone-content">
-            <strong>גרור קובץ ספירה או לחץ לבחירה</strong>
+            <strong>גרור או בחר קובץ / מספר תמונות ביחד</strong>
             <span>נתמכים: CSV, XLSX, XLS, JPG, PNG, WEBP</span>
           </div>
         </div>
 
-        <div id="inventoryPreview" class="file-preview hidden"></div>
+        <div id="inventoryPreview" class="file-preview-list hidden"></div>
       </article>
 
       <!-- Sales Image / File Card -->
@@ -119,7 +125,7 @@
             </div>
             <div>
               <h2>דוח מכירות ← MY SHOP</h2>
-              <div class="hint">צילום דוח MY SHOP או קובץ מכירות — ממלא את עמודת נמכר MY SHOP</div>
+              <div class="hint">אפשר לבחור את כל צילומי המסך של MY SHOP ביחד (או קובץ)</div>
             </div>
           </div>
           <label class="btn btn-ghost" style="cursor:pointer;">
@@ -133,14 +139,14 @@
         </div>
 
         <div id="salesDropzone" class="dropzone">
-          <input id="salesFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" />
+          <input id="salesFileInput" type="file" accept=".csv,.xlsx,.xls,image/*" multiple />
           <div class="dropzone-content">
-            <strong>גרור דוח מכירות MY SHOP או תמונה</strong>
+            <strong>גרור או בחר מספר צילומי MY SHOP ביחד</strong>
             <span>נתמכים: JPG, PNG, WEBP, CSV, XLSX, XLS</span>
           </div>
         </div>
 
-        <div id="salesPreview" class="file-preview hidden"></div>
+        <div id="salesPreview" class="file-preview-list hidden"></div>
       </article>
     </section>
 
@@ -306,6 +312,77 @@
       <div class="modal-footer">
         <button id="testConnectionBtn" class="btn btn-secondary" type="button">בדוק חיבור</button>
         <button id="saveSettingsBtn" class="btn btn-primary" type="button">שמור הגדרות</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Sticky Bottom Action Bar -->
+  <nav id="mobileBottomBar" class="mobile-bottom-bar" aria-label="פעולות מהירות">
+    <div class="mobile-bar-meta">
+      <strong id="mobileBarCount">0 פריטים</strong>
+      <span id="mobileBarOrders">0 להזמנה</span>
+    </div>
+    <div class="mobile-bar-actions">
+      <button id="mobileWhatsappBtn" class="btn btn-whatsapp" type="button">וואטסאפ</button>
+      <button id="mobileSyncBtn" class="btn btn-primary" type="button">עדכן בגיליון</button>
+    </div>
+  </nav>
+
+  <!-- Fixed MY SHOP Mapping Modal -->
+  <div id="mappingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mappingsModalTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="mappingsModalTitle">טבלת מיפוי קבועה — MY SHOP ← גיליון</h3>
+        <button id="closeMappingsBtn" class="btn-ghost" type="button" aria-label="סגור חלון">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-hint">
+          כל שם שמגיע מדוח MY SHOP מתורגם אוטומטית לשם הפריט בגיליון (כולל מכפלה ×2 למארזים, ואיחוד אוטומטי של בורקס/חליטות תה). השינויים נשמרים מקומית במכשיר.
+        </p>
+
+        <div class="mapping-add-row">
+          <input id="mapFromInput" type="text" placeholder="שם ב-MY SHOP (למשל: 2 אלפחורס)" />
+          <input id="mapToInput" type="text" placeholder="שם פריט בגיליון (למשל: אלפחורס)" />
+          <input id="mapFactorInput" type="number" step="any" min="0.01" value="1" title="מכפיל" />
+          <button id="addMappingBtn" class="btn btn-primary" type="button">+ הוסף</button>
+        </div>
+
+        <div class="mapping-table-wrap">
+          <table class="mapping-table">
+            <thead>
+              <tr>
+                <th>שם ב-MY SHOP</th>
+                <th>פריט בגיליון</th>
+                <th class="center">מכפיל</th>
+                <th class="center">פעולה</th>
+              </tr>
+            </thead>
+            <tbody id="mappingsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button id="resetMappingsBtn" class="btn btn-ghost" type="button">אפס לברירת מחדל</button>
+        <button id="doneMappingsBtn" class="btn btn-primary" type="button">סגור ושמור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WhatsApp Orders Modal -->
+  <div id="whatsappModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="whatsappModalTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3 id="whatsappModalTitle">ייצוא הזמנות לספקים לוואטסאפ</h3>
+        <button id="closeWhatsappBtn" class="btn-ghost" type="button" aria-label="סגור חלון">✕</button>
+      </div>
+      <div class="modal-body" id="whatsappOrdersBody">
+        <div class="empty-state" style="padding:24px;">
+          <strong>אין כרגע פריטים עם כמות הזמנה גדולה מ-0</strong>
+          <span>טען מהגיליון או הזן כמויות בעמודת "הזמנה", והמערכת תקבץ אוטומטית הודעה נפרדת לכל ספק.</span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="doneWhatsappBtn" class="btn btn-secondary" type="button">סגור</button>
       </div>
     </div>
   </div>

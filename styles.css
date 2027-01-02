@@ -785,6 +785,220 @@ tbody td {
   display: none !important;
 }
 
+/* WhatsApp button */
+.btn-whatsapp {
+  background: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+}
+
+.btn-whatsapp:hover {
+  background: #15803d;
+}
+
+/* Multi-file preview list */
+.file-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.file-preview-list .file-preview {
+  margin-top: 0;
+}
+
+.file-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 0 2px;
+}
+
+/* Wide modal & hints */
+.modal.modal-wide {
+  max-width: 780px;
+}
+
+.modal-hint {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+/* Fixed MY SHOP mapping table */
+.mapping-add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 82px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.mapping-add-row input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.88rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.mapping-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  max-height: 46vh;
+}
+
+.mapping-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.mapping-table th,
+.mapping-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.mapping-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-subtle);
+  font-weight: 700;
+  z-index: 1;
+}
+
+.mapping-table td.center,
+.mapping-table th.center {
+  text-align: center;
+}
+
+.mapping-factor-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+/* WhatsApp supplier cards */
+.wa-supplier-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: #fafaf9;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wa-supplier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wa-supplier-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-supplier-title strong {
+  font-size: 0.98rem;
+}
+
+.wa-count-badge {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.wa-supplier-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-preview {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  background: #fff;
+  color: var(--text);
+  direction: rtl;
+}
+
+/* Sticky Mobile Bottom Bar */
+.mobile-bottom-bar {
+  display: none;
+  position: fixed;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 90;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -6px 20px rgba(28, 25, 23, 0.08);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-bar-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.mobile-bar-meta strong {
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.mobile-bar-meta span {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.mobile-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-bar-actions .btn {
+  padding: 9px 14px;
+  font-size: 0.86rem;
+}
+
 /* Responsive */
 @media (max-width: 860px) {
   .upload-grid {
@@ -793,11 +1007,23 @@ tbody td {
   .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .mobile-bottom-bar {
+    display: flex;
+  }
+  .app-shell {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 620px) {
+  .mapping-add-row {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 @media (max-width: 560px) {
   .app-shell {
-    padding: 12px 10px 44px;
+    padding: 12px 10px calc(92px + env(safe-area-inset-bottom));
   }
   .topbar {
     padding: 12px 14px;

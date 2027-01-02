@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asif-inventory-v1';
+const CACHE_NAME = 'asif-inventory-v2';
 const APP_SHELL = [
   './',
   './index.html',
