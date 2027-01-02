@@ -195,10 +195,15 @@ function doPost(e) {
     const logRows = [];
 
     items.forEach(function (item) {
-      const name = String(item.name || '').trim();
+      let name = String(item.name || '').trim();
+      let dept = String(item.department || '').trim();
+      if (name.indexOf(' / ') !== -1) {
+        const parts = name.split(' / ');
+        if (!dept) dept = parts[0].trim();
+        name = parts.slice(1).join(' / ').trim();
+      }
       if (!name) return;
 
-      const dept = String(item.department || '').trim();
       const supplier = String(item.supplier || '').trim();
       const normName = normalizeKey(name);
       let targetRow = nameMap[normName] || null;
@@ -929,7 +934,14 @@ async function analyzeUploads() {
     const runSalesTotals = new Map();
 
     const upsertRow = (incoming, kind) => {
-      const rawName = String(incoming.name || '').trim();
+      let rawName = String(incoming.name || '').trim();
+      let rawDept = String(incoming.department || '').trim();
+      if (rawName.includes(' / ')) {
+        const parts = rawName.split(' / ');
+        if (!rawDept) rawDept = parts[0].trim();
+        rawName = parts.slice(1).join(' / ').trim();
+      }
+      incoming.department = rawDept;
       if (!rawName) return;
 
       const mapped = applyMapping(rawName);
@@ -1122,9 +1134,9 @@ async function parseImageWithGemini(file, kind, apiKey) {
   const base64Data = await fileToBase64(file);
   const catalogHint = state.knownSheetItems.length > 0
     ? `
-Existing catalog items (match names to these when appropriate):
+Existing catalog item names (return ONLY the exact item name without any department prefix or slash):
 ` +
-      state.knownSheetItems.slice(0, 160).map(i => `- ${i.department ? i.department + ' / ' : ''}${i.name}`).join('\n')
+      state.knownSheetItems.slice(0, 180).map(i => `- ${String(i.name || '').trim()}`).filter(Boolean).join('\n')
     : '';
 
   const prompt = kind === 'inventory'
@@ -1132,7 +1144,7 @@ Existing catalog items (match names to these when appropriate):
 Extract all inventory count rows visible in this image (printed or handwritten).
 Return ONLY a JSON object with key "items", array of objects with:
 - "department": string (empty if not shown)
-- "name": string (item name)
+- "name": string (exact item name ONLY, NO department prefix, NO "/" slash)
 - "counted": number (closing count / actual quantity)
 - "opening": number or null (only if shown)
 - "order": number or null (only if shown)
@@ -1140,7 +1152,7 @@ Ignore totals, headers, dates, or signature rows.${catalogHint}`
     : `You are an expert OCR assistant for a MY SHOP POS sales report in Israel (Hebrew and English).
 Extract all sold items and their quantities sold from this image.
 Return ONLY a JSON object with key "items", array of objects with:
-- "name": string (item name)
+- "name": string (exact item name ONLY, NO department prefix, NO "/" slash)
 - "sales": number (quantity sold; do NOT put monetary totals/prices here)
 Ignore monetary subtotals, tax, totals, dates, or payment lines.${catalogHint}`;
 
@@ -1221,7 +1233,7 @@ async function syncToSheet() {
     notes: els.updateNotes.value.trim(),
     items: validItems.map(i => ({
       department: String(i.department || '').trim(),
-      name: String(i.name || '').trim(),
+      name: String(i.name || '').trim().replace(/^.+\s\/\s+/, '').trim(),
       supplier: String(i.supplier || '').trim(),
       opening: i.opening === '' ? null : Number(i.opening),
       counted: i.counted === '' ? null : Number(i.counted),

@@ -166,10 +166,15 @@ function doPost(e) {
     const logRows = [];
 
     items.forEach(function (item) {
-      const name = String(item.name || '').trim();
+      let name = String(item.name || '').trim();
+      let dept = String(item.department || '').trim();
+      if (name.indexOf(' / ') !== -1) {
+        const parts = name.split(' / ');
+        if (!dept) dept = parts[0].trim();
+        name = parts.slice(1).join(' / ').trim();
+      }
       if (!name) return;
 
-      const dept = String(item.department || '').trim();
       const supplier = String(item.supplier || '').trim();
       const normName = normalizeKey(name);
       let targetRow = nameMap[normName] || null;
